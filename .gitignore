@@ -1,0 +1,14 @@
+# 系统和编辑器
+.DS_Store
+
+# 构建产物和中间文件
+.build/
+outputs/
+
+# 依赖和缓存
+.swiftpm/
+
+# 本地配置和密钥
+.env
+.env.*
+*.pem
