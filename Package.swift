@@ -13,5 +13,6 @@ let package = Package(
         .target(name: "SoundcoreKit", dependencies: ["BeanKit"]),
         .executableTarget(name: "Soundcore", dependencies: ["SoundcoreKit"]),
         .testTarget(name: "BeanKitTests", dependencies: ["BeanKit"]),
+        .testTarget(name: "SoundcoreKitTests", dependencies: ["SoundcoreKit"]),
     ]
 )
