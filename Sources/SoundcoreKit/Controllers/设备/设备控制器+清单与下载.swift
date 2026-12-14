@@ -180,6 +180,7 @@ extension 设备控制器 {
 
     func 排队下载(_ 编号: UInt32) {
         guard !下载队列.contains(编号), 正在下载?.编号 != 编号, !正在存的.contains(编号) else { return }
+        if 下载队列.isEmpty && 正在下载 == nil { 同步序号 = 0 }
         下载队列.append(编号)
         开始下一条()
     }
@@ -201,6 +202,7 @@ extension 设备控制器 {
             开始下一条()
             return
         }
+        同步序号 += 1
         正在下载 = 一条下载(编号: 编号, 预期: 条.文件.audioBytes, 最后动静: 时钟())
         下载中 = 下载进度(编号: 编号, 已收: 0, 预期: 条.文件.audioBytes)
         日志.常规("开始下载 \(编号)，约 \(条.文件.duration) 秒的录音")
@@ -222,6 +224,7 @@ extension 设备控制器 {
                    任务.预期 > 0, Double(任务.数据.count) < Double(任务.预期) * 0.98 {
                     self.日志.常规("\(编号) 录音时设备不传了，只收到 \(任务.数据.count * 100 / 任务.预期)%，等录完再下")
                     self.收掉下载()
+                    self.同步序号 -= 1
                     self.下载队列.insert(编号, at: 0)
                     self.下一条()
                     return

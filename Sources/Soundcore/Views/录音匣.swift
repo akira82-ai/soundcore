@@ -10,6 +10,7 @@ struct 录音匣: View {
     }
 
     let 控制器: 录音匣控制器
+    let 设备: 设备控制器
     @State private var 当前范围: 范围 = .全部
     @State private var 展开 = true
     @State private var 搜索 = ""
@@ -129,6 +130,8 @@ struct 录音匣: View {
             }
             范围按钮(.加星, 图标: "☆")
             Spacer()
+            录音豆状态卡(设备: 设备)
+                .padding(.bottom, 9)
         }
         .padding(.horizontal, 9)
         .padding(.top, 18)

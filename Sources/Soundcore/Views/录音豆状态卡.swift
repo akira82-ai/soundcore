@@ -1,0 +1,125 @@
+import AppKit
+import SoundcoreKit
+import SwiftUI
+
+struct 录音豆状态卡: View {
+    private enum 状态: Equatable {
+        case 未连接, 正在连接, 已连接, 连接失败, 同步断开
+        case 正在同步(下载进度)
+        case 同步失败(UInt32)
+    }
+
+    let 设备: 设备控制器
+
+    private var 当前状态: 状态 {
+        switch 设备.连接状态 {
+        case .已连上:
+            if let 进度 = 设备.下载中 { return .正在同步(进度) }
+            if case .没下载下来(let 编号, _)? = 设备.最近的问题,
+               设备.可以下载(编号) { return .同步失败(编号) }
+            return .已连接
+        case .正在连接, .正在扫描:
+            return .正在连接
+        case .没连接, .没有蓝牙权限, .蓝牙没开:
+            if 设备.同步断开 { return .同步断开 }
+            if 设备.连接失败 { return .连接失败 }
+            return .未连接
+        }
+    }
+
+    var body: some View {
+        let 状态 = 当前状态
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Circle().fill(状态颜色(状态)).frame(width: 6, height: 6)
+                    .accessibilityHidden(true)
+                Text("录音豆").font(.system(size: 12, weight: .semibold))
+            }
+            .frame(height: 18)
+
+            switch 状态 {
+            case .未连接:
+                状态文字("未连接")
+                操作("连接录音豆", 执行: 设备.连接录音豆)
+            case .正在连接:
+                HStack {
+                    状态文字("正在连接…")
+                    Spacer(minLength: 0)
+                    ProgressView().controlSize(.mini)
+                        .accessibilityHidden(true)
+                }
+            case .已连接:
+                状态文字("已连接")
+                if let 概况 = 设备.概况 {
+                    电量("本体", 图片: "录音豆本体", 百分比: 概况.录音豆电量)
+                    电量("充电仓", 图片: "录音豆充电仓", 百分比: 概况.充电盒电量)
+                }
+            case .正在同步(let 进度):
+                Spacer(minLength: 0)
+                Text("正在同步第 \(设备.同步序号) 条，共 \(设备.同步总数) 条")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                ProgressView(value: 进度.比例)
+                    .accessibilityLabel("当前录音同步进度")
+            case .连接失败:
+                状态文字("连接失败", 失败: true)
+                操作("重试连接", 执行: 设备.连接录音豆)
+            case .同步失败(let 编号):
+                状态文字("同步失败", 失败: true)
+                操作("重试同步") { 设备.下载(编号) }
+            case .同步断开:
+                状态文字("连接已断开", 失败: true)
+                操作("重新连接", 执行: 设备.连接录音豆)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .frame(height: 88, alignment: .topLeading)
+        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+        .overlay {
+            RoundedRectangle(cornerRadius: 10).strokeBorder(Color(red: 0.86, green: 0.9, blue: 0.94))
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func 状态颜色(_ 状态: 状态) -> Color {
+        switch 状态 {
+        case .已连接: .green
+        case .正在连接, .正在同步: .blue
+        case .连接失败, .同步失败, .同步断开: .red
+        case .未连接: .gray
+        }
+    }
+
+    private func 状态文字(_ 标题: String, 失败: Bool = false) -> some View {
+        Text(标题).font(.system(size: 12))
+            .foregroundStyle(失败 ? Color(red: 0.59, green: 0.18, blue: 0.14) : .secondary)
+    }
+
+    private func 操作(_ 标题: String, 执行: @escaping () -> Void) -> some View {
+        Button(action: 执行) {
+            Text(标题).font(.system(size: 12))
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .background(Color(red: 0.95, green: 0.97, blue: 1), in: RoundedRectangle(cornerRadius: 5))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.tint)
+    }
+
+    private func 电量(_ 标题: String, 图片: String, 百分比: Int) -> some View {
+        HStack(spacing: 2) {
+            if let 地址 = Bundle.module.url(forResource: 图片, withExtension: "png"),
+               let 图 = NSImage(contentsOf: 地址) {
+                Image(nsImage: 图).resizable().scaledToFit()
+                    .frame(width: 13, height: 16)
+                    .accessibilityHidden(true)
+            }
+            Text(标题).font(.system(size: 10)).foregroundStyle(.secondary).fixedSize()
+            Spacer(minLength: 0)
+            Text("\(百分比)%").font(.system(size: 11, weight: .semibold)).monospacedDigit().fixedSize()
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

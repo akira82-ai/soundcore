@@ -101,6 +101,10 @@ public final class 设备控制器 {
     public internal(set) var 正在列清单 = false
     public internal(set) var 密钥已就绪 = false
     public internal(set) var 下载中: 下载进度?
+    public internal(set) var 同步序号 = 0
+    public var 同步总数: Int { 同步序号 + 下载队列.count }
+    public private(set) var 连接失败 = false
+    public private(set) var 同步断开 = false
     public internal(set) var 下载队列: [UInt32] = []
     /// 上次在录音豆里、这次不在了的录音，本机删过的不算。一次连接报一次。
     public internal(set) var 不见的录音: [UInt32] = []
@@ -212,7 +216,12 @@ public final class 设备控制器 {
         guard 新 != 旧 else { return }
         连接状态 = 新
         日志.常规("连接状态：\(旧.描述) → \(新.描述)")
-        if 旧 == .已连上 { 离开了就绪() }
+        if 旧 == .已连上 {
+            同步断开 = 自动连接允许 && (下载中 != nil || !下载队列.isEmpty)
+            离开了就绪()
+        }
+        连接失败 = 旧 == .正在连接 && 新 == .没连接 && 自动连接允许
+        if 新 == .已连上 { 同步断开 = false }
         switch 新 {
         case .已连上:
             主动连接中 = false
@@ -308,6 +317,16 @@ public final class 设备控制器 {
         蓝牙.断开(忘记设备: false)
     }
 
+    public func 连接录音豆() {
+        日志.用户("连接录音豆")
+        自动连接允许 = true
+        if 蓝牙.有记住的设备 {
+            蓝牙.回连()
+        } else {
+            蓝牙.开始扫描()
+        }
+    }
+
     public func 重新扫描() {
         日志.用户("重新扫描")
         自动连接允许 = true
@@ -338,6 +357,7 @@ public final class 设备控制器 {
         清掉等着的回包()
         结束计时()
         下载队列.removeAll()
+        同步序号 = 0
         下载因录音停着 = false
         if let 任务 = 正在下载 { 没下载下来(任务.编号, 原因: "连接断开，下载中断") }
         设备信息 = nil

@@ -38,7 +38,7 @@ struct 应用入口: App {
 
     var body: some Scene {
         WindowGroup("录音匣") {
-            录音匣(控制器: 录音匣控制器)
+            录音匣(控制器: 录音匣控制器, 设备: 设备)
                 .frame(minWidth: 680, minHeight: 520)
                 .onAppear { MainActor.assumeIsolated { NSApp.activate(ignoringOtherApps: true) } }
         }
