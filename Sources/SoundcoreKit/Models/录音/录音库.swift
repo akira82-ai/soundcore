@@ -1,0 +1,138 @@
+import Observation
+import BeanKit
+import Foundation
+
+/// 一条下载好、解了密的录音，交给录音库存起来。
+public struct 下载好的录音: Sendable {
+    /// 录音豆给的编号，就是开始录音那一刻的 Unix 秒。
+    public let 编号: UInt32
+    public let 开始时间: Date?
+    /// 时长，秒。按每片 20 毫秒算。
+    public let 时长: TimeInterval
+    /// 重点标记，各是相对录音开头的秒数。录音豆上按键带的和电脑上点的都在这里。
+    public let 标记: [TimeInterval]
+    /// 解密后的裸 Opus 帧，每帧 160 字节。
+    public let 音频: Data
+
+    public init(编号: UInt32, 开始时间: Date?, 时长: TimeInterval, 标记: [TimeInterval], 音频: Data) {
+        self.编号 = 编号
+        self.开始时间 = 开始时间
+        self.时长 = 时长
+        self.标记 = 标记
+        self.音频 = 音频
+    }
+}
+
+/// 模型层的录音库。设备控制器只认这个协议，不关心录音怎么存；录音库和内容体系以后在这里接上。
+@MainActor
+public protocol 录音库: AnyObject {
+    /// 已经在本机的录音：编号 → 时长（秒）。
+    func 已下载的录音() -> [UInt32: TimeInterval]
+    /// 存一条录音。存不下就抛出来，不能悄悄算成功。
+    func 收下(_ 录音: 下载好的录音) async throws
+}
+
+public struct 录音库错误: Error, CustomStringConvertible, Sendable {
+    public let 说明: String
+
+    public init(_ 说明: String) { self.说明 = 说明 }
+
+    public var description: String { 说明 }
+}
+
+/// 最小的录音库：一个目录，每条录音一个 Ogg、一个 WAV，外加一份索引。
+/// 只为让同步能走通，内容体系（#4）接手时再定最终的样子。
+@MainActor @Observable
+public final class 本机录音库: 录音库 {
+    static let 索引文件名 = "录音索引.json"
+
+    let 目录: URL
+    private var 索引: [条目]
+
+    /// 编号、时长、标记。索引里一条录音一行。
+    public struct 条目: Codable, Equatable, Identifiable {
+        public var id: UInt32 { 编号 }
+        public let 编号: UInt32
+        public let 时长: TimeInterval
+        public let 标记: [TimeInterval]
+        public var 开始时间: Date? = nil
+        public var 已加星: Bool? = nil
+
+        public var 录制时间: Date? { 开始时间 ?? RemoteFile(id: 编号, durationMs: 0).startDate }
+
+        public var 标题: String { "录音 \(编号)" }
+    }
+
+    /// 建目录，读索引。目录建不出来、索引读不懂都抛出来。
+    public init(目录: URL) throws {
+        self.目录 = 目录
+        do { try FileManager.default.createDirectory(at: 目录, withIntermediateDirectories: true) }
+        catch { throw 录音库错误("建不了录音目录 \(目录.path)：\(error)") }
+        let 文件 = 目录.appendingPathComponent(Self.索引文件名)
+        guard FileManager.default.fileExists(atPath: 文件.path) else { 索引 = []; return }
+        do { 索引 = try JSONDecoder().decode([条目].self, from: Data(contentsOf: 文件)) }
+        catch { throw 录音库错误("读不了录音索引 \(文件.path)：\(error)") }
+    }
+
+    /// 索引里有几条。
+    var 条目数: Int { 索引.count }
+
+    /// 某一条在索引里的样子，没有就是 nil。
+    func 找条目(_ 编号: UInt32) -> 条目? { 索引.first { $0.编号 == 编号 } }
+
+    public func 已下载的录音() -> [UInt32: TimeInterval] {
+        Dictionary(索引.map { ($0.编号, $0.时长) }, uniquingKeysWith: { 前, _ in 前 })
+    }
+
+    public var 列表: [条目] { 索引 }
+
+    public func 设置加星(_ 已加星: Bool, 编号: UInt32) throws {
+        guard let 位置 = 索引.firstIndex(where: { $0.编号 == 编号 }) else {
+            throw 录音库错误("找不到录音 \(编号)")
+        }
+        var 新索引 = 索引
+        新索引[位置].已加星 = 已加星
+        try 存索引(新索引)
+        索引 = 新索引
+    }
+
+    public func 收下(_ 录音: 下载好的录音) async throws {
+        // 写文件、解码 WAV 都费时间，放到后台做，不卡界面。
+        let 目录 = self.目录
+        try await Task.detached(priority: .utility) { try Self.写(录音, 到: 目录) }.value
+        let 旧条目 = 找条目(录音.编号)
+        let 新条目 = 条目(编号: 录音.编号, 时长: 录音.时长, 标记: 录音.标记,
+                      开始时间: 录音.开始时间 ?? 旧条目?.开始时间, 已加星: 旧条目?.已加星)
+        var 新索引 = 索引
+        if let 位置 = 新索引.firstIndex(where: { $0.编号 == 录音.编号 }) { 新索引[位置] = 新条目 }
+        else { 新索引.append(新条目) }
+        // 先落盘再认账。写不进去就抛出来，内存里的索引还是旧的，和文件一致
+        try 存索引(新索引)
+        索引 = 新索引
+    }
+
+    private func 存索引(_ 要存的: [条目]) throws {
+        let 文件 = 目录.appendingPathComponent(Self.索引文件名)
+        do { try JSONEncoder().encode(要存的).write(to: 文件, options: .atomic) }
+        catch { throw 录音库错误("写不了录音索引 \(文件.path)：\(error)") }
+    }
+
+    /// 写 Ogg 和 WAV。写坏了就把两个文件都清掉：留着半个，下次会以为这条已经存好了。
+    nonisolated private static func 写(_ 录音: 下载好的录音, 到 目录: URL) throws {
+        let 帧 = OggOpus.frames(fromRaw: 录音.音频)
+        let ogg = 目录.appendingPathComponent("\(录音.编号).ogg")
+        let wav = 目录.appendingPathComponent("\(录音.编号).wav")
+        do {
+            try OggOpus.mux(packets: 帧).write(to: ogg, options: .atomic)
+            try OpusDecoder.writeWAV(packets: 帧, to: wav)
+        } catch {
+            var 问题 = ["\(error)"]
+            for 文件 in [ogg, wav] {
+                do { try FileManager.default.removeItem(at: 文件) }
+                catch let 删不掉 as CocoaError where 删不掉.code == .fileNoSuchFile { }
+                catch { 问题.append("清不掉 \(文件.lastPathComponent)：\(error)") }
+            }
+            throw 录音库错误("录音 \(录音.编号) 没存好：\(问题.joined(separator: "；"))")
+        }
+    }
+}

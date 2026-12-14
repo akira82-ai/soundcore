@@ -1,0 +1,124 @@
+import AVFoundation
+import BeanKit
+import Foundation
+import Testing
+@testable import SoundcoreKit
+
+private let 编号: UInt32 = 1_794_449_364
+
+private func 临时录音目录() throws -> URL {
+    let 目录 = FileManager.default.temporaryDirectory.appendingPathComponent("录音库测试-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: 目录, withIntermediateDirectories: true)
+    return 目录
+}
+
+/// 用完删掉。删不掉就记成测试问题，不悄悄放过。
+private func 用完就删(_ 目录: URL) {
+    // 中途为了模拟写失败加过的「不可改」标记，先拿掉，不然目录删不掉
+    for 路 in [目录, 目录.appendingPathComponent("录音索引.json")] {
+        try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: 路.path)
+    }
+    do { try FileManager.default.removeItem(at: 目录) }
+    catch { Issue.record("临时目录删不掉：\(error)") }
+}
+
+@Test @MainActor func 收下后Ogg和WAV落盘，索引记着时长和标记，重新打开读得回来() async throws {
+    let 目录 = try 临时录音目录()
+    defer { 用完就删(目录) }
+    let 库 = try 本机录音库(目录: 目录)
+    #expect(库.已下载的录音().isEmpty)
+
+    let 开始 = Date(timeIntervalSince1970: TimeInterval(编号))
+    try await 库.收下(下载好的录音(编号: 编号, 开始时间: 开始, 时长: 0.06, 标记: [0.02], 音频: 真包.取(3).reduce(Data(), +)))
+    #expect(库.已下载的录音() == [编号: 0.06])
+    #expect(库.找条目(编号)?.标记 == [0.02])
+    #expect(库.条目数 == 1)
+
+    // Ogg 逐字节是装进容器的原帧；WAV 是 16 千赫
+    let ogg = 目录.appendingPathComponent("\(编号).ogg"), wav = 目录.appendingPathComponent("\(编号).wav")
+    try #expect(Data(contentsOf: ogg) == OggOpus.mux(packets: 真包.取(3)))
+    try #expect(AVAudioFile(forReading: wav).fileFormat.sampleRate == 16_000)
+
+    try 库.设置加星(true, 编号: 编号)
+
+    // 重新打开，索引还在
+    let 再开 = try 本机录音库(目录: 目录)
+    #expect(再开.已下载的录音() == [编号: 0.06])
+    #expect(再开.找条目(编号)?.标记 == [0.02])
+    #expect(再开.列表.first?.录制时间 == 开始)
+    #expect(再开.列表.first?.已加星 == true)
+
+    // 同一条再收一次是覆盖，不是多一条
+    try await 库.收下(下载好的录音(编号: 编号, 开始时间: 开始, 时长: 0.04, 标记: [], 音频: 真包.取(2).reduce(Data(), +)))
+    #expect(库.条目数 == 1)
+    #expect(库.已下载的录音() == [编号: 0.04])
+    #expect(库.找条目(编号)?.标记 == [])
+    #expect(库.列表.first?.已加星 == true)
+    try #expect(Data(contentsOf: ogg) == OggOpus.mux(packets: 真包.取(2)))
+}
+
+@Test @MainActor func 写不进去就抛出来，不留半个文件也不记进索引() async throws {
+    let 目录 = try 临时录音目录()
+    defer { 用完就删(目录) }
+    let 库 = try 本机录音库(目录: 目录)
+    // 目录设成不可改，新文件就建不出来
+    try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: 目录.path)
+
+    do {
+        try await 库.收下(下载好的录音(编号: 编号, 开始时间: nil, 时长: 0.02, 标记: [], 音频: Data(真包.取(1)[0])))
+        Issue.record("写不进去却没抛出来")
+    } catch let 错 as 录音库错误 {
+        #expect(错.说明.contains("录音 \(编号) 没存好"))
+    }
+    #expect(!FileManager.default.fileExists(atPath: 目录.appendingPathComponent("\(编号).ogg").path))
+    #expect(!FileManager.default.fileExists(atPath: 目录.appendingPathComponent("\(编号).wav").path))
+    #expect(库.已下载的录音().isEmpty)
+}
+
+@Test @MainActor func 索引写不进去也抛出来() async throws {
+    let 目录 = try 临时录音目录()
+    defer { 用完就删(目录) }
+    let 库 = try 本机录音库(目录: 目录)
+    try await 库.收下(下载好的录音(编号: 编号, 开始时间: nil, 时长: 0.02, 标记: [], 音频: Data(真包.取(1)[0])))
+    // 索引文件设成不可改，原子写入替换不了它
+    try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: 目录.appendingPathComponent("录音索引.json").path)
+
+    do {
+        try await 库.收下(下载好的录音(编号: 编号 + 1, 开始时间: nil, 时长: 0.02, 标记: [], 音频: Data(真包.取(1)[0])))
+        Issue.record("索引写不进去却没抛出来")
+    } catch let 错 as 录音库错误 {
+        #expect(错.说明.contains("写不了录音索引"))
+    }
+    // 音频文件已经写下了，只是索引里没有：下次同步会发现这条「没下载过」，重新下一遍覆盖它
+    #expect(FileManager.default.fileExists(atPath: 目录.appendingPathComponent("\(编号 + 1).ogg").path))
+    #expect(库.已下载的录音().keys.sorted() == [编号])
+}
+
+@Test @MainActor func 索引读不懂就抛出来() throws {
+    let 目录 = try 临时录音目录()
+    defer { 用完就删(目录) }
+    try Data("这不是索引".utf8).write(to: 目录.appendingPathComponent("录音索引.json"))
+    do {
+        _ = try 本机录音库(目录: 目录)
+        Issue.record("索引读不懂却没抛出来")
+    } catch let 错 as 录音库错误 {
+        #expect(错.说明.contains("读不了录音索引"))
+    }
+}
+
+@Test @MainActor func 旧索引按协议恢复日期，普通编号仍无日期() throws {
+    let 目录 = try 临时录音目录()
+    defer { 用完就删(目录) }
+    let 旧索引 = """
+    [{"编号":1794449364,"时长":1,"标记":[]},{"编号":42,"时长":2,"标记":[]}]
+    """
+    try Data(旧索引.utf8).write(to: 目录.appendingPathComponent("录音索引.json"))
+    let 库 = try 本机录音库(目录: 目录)
+    let 控制器 = 录音匣控制器(录音库: 库)
+    let 分组 = 控制器.分组(搜索: "", 仅加星: false)
+    #expect(分组.count == 2)
+    #expect(分组.first?.录音.first?.录制时间 == Date(timeIntervalSince1970: 1794449364))
+    #expect(分组.last?.日期 == nil)
+    #expect(控制器.分组(搜索: "42", 仅加星: false).first?.录音.map(\.id) == [42])
+    #expect(控制器.分组(搜索: "", 仅加星: true).isEmpty)
+}

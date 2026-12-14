@@ -1,0 +1,31 @@
+import Foundation
+
+@MainActor
+public final class 录音匣控制器 {
+    private let 录音库: 本机录音库
+
+    public init(录音库: 本机录音库) {
+        self.录音库 = 录音库
+    }
+
+    public var 总数: Int { 录音库.列表.count }
+
+    public func 分组(搜索: String, 仅加星: Bool) -> [(日期: Date?, 录音: [本机录音库.条目])] {
+        let 关键词 = 搜索.trimmingCharacters(in: .whitespacesAndNewlines)
+        let 条目 = 录音库.列表.filter {
+            (!仅加星 || $0.已加星 == true) && (关键词.isEmpty || $0.标题.localizedStandardContains(关键词))
+        }.sorted {
+            if $0.录制时间 == $1.录制时间 { return $0.编号 > $1.编号 }
+            return ($0.录制时间 ?? .distantPast) > ($1.录制时间 ?? .distantPast)
+        }
+        let 分组 = Dictionary(grouping: 条目) {
+            $0.录制时间.map { Calendar.current.startOfDay(for: $0) }
+        }
+        return 分组.keys.sorted { ($0 ?? .distantPast) > ($1 ?? .distantPast) }
+            .map { ($0, 分组[$0, default: []]) }
+    }
+
+    public func 切换加星(_ 条目: 本机录音库.条目) throws {
+        try 录音库.设置加星(条目.已加星 != true, 编号: 条目.编号)
+    }
+}

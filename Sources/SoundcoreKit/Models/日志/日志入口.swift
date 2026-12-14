@@ -32,8 +32,11 @@ public struct 日志入口: Sendable {
     }
 
     /// 异步版，给要 await 的接口用。
+    /// 跟着调用方的隔离域跑：从主 actor 上调时，这一段和闭包都在主 actor 上执行。
+    /// 不这样做的话，主 actor 上的调用方交进来的闭包是非 Sendable 的，交给非隔离的异步函数会被判成数据竞争。
     @discardableResult
-    public func 记接口调用<T>(_ 名称: String, _ 调用: () async throws -> T) async rethrows -> T {
+    public func 记接口调用<T>(_ 名称: String, isolation: isolated (any Actor)? = #isolation,
+                               _ 调用: () async throws -> T) async rethrows -> T {
         调试("调用 \(名称)")
         let 开始 = 日志器.现在
         do {
