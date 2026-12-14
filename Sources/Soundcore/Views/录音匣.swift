@@ -237,6 +237,13 @@ struct 录音匣: View {
                         Text(条目.标题).font(字体(27, .bold)).tracking(-0.945)
                         Text("\(条目.录制时间?.formatted() ?? "日期未知") · 时长：\(时长(条目))")
                             .font(字体(12)).foregroundStyle(次要色)
+                        录音回听(
+                            文件: 控制器.回听文件(编号: 条目.编号),
+                            标记: 条目.标记,
+                            次要色: 次要色,
+                            边线色: 边线色
+                        )
+                        .id(条目.编号)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 边距)

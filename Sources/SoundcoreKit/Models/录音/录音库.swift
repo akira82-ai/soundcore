@@ -63,6 +63,10 @@ public final class 本机录音库: 录音库 {
         public var 标题: String { "录音 \(编号)" }
     }
 
+    func 回听文件(编号: UInt32) -> URL {
+        目录.appendingPathComponent("\(编号).wav")
+    }
+
     /// 建目录，读索引。目录建不出来、索引读不懂都抛出来。
     public init(目录: URL) throws {
         self.目录 = 目录

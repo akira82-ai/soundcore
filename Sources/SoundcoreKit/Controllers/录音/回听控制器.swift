@@ -1,0 +1,70 @@
+import AVFoundation
+import Foundation
+import Observation
+
+@MainActor @Observable
+public final class 回听控制器 {
+    private var 播放器: AVAudioPlayer?
+    public private(set) var 正在播放 = false
+    public private(set) var 位置: TimeInterval = 0
+    public private(set) var 错误: String?
+
+    public init() {}
+
+    public var 时长: TimeInterval { 播放器?.duration ?? 0 }
+    public var 已就绪: Bool { 播放器 != nil && 时长 > 0 }
+
+    public func 暂停() {
+        guard let 播放器, 正在播放 else { return }
+        播放器.pause()
+        位置 = 播放器.currentTime
+        正在播放 = false
+    }
+
+    public func 定位标记(_ 秒数: TimeInterval) {
+        暂停()
+        定位(秒数)
+    }
+
+    public func 更新播放进度() async {
+        guard 正在播放, let 播放器 else { return }
+        while 播放器.isPlaying {
+            do { try await Task.sleep(for: .milliseconds(100)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            if 播放器.isPlaying { 位置 = 播放器.currentTime }
+        }
+        guard !Task.isCancelled else { return }
+        位置 = 时长
+        正在播放 = false
+    }
+
+    public func 打开(_ 文件: URL) {
+        guard 播放器 == nil else { return }
+        do {
+            播放器 = try AVAudioPlayer(contentsOf: 文件)
+        } catch {
+            播放器 = nil
+            错误 = FileManager.default.fileExists(atPath: 文件.path)
+                ? "无法读取这条录音的音频。"
+                : "找不到这条录音的音频文件。"
+        }
+    }
+
+    public func 切换播放() {
+        guard let 播放器 else { return }
+        if 正在播放 {
+            暂停()
+        } else {
+            if 位置 >= 时长 { 定位(0) }
+            正在播放 = 播放器.play()
+            错误 = 正在播放 ? nil : "无法播放这条录音。"
+        }
+    }
+
+    public func 定位(_ 秒数: TimeInterval) {
+        guard let 播放器, 秒数.isFinite else { return }
+        位置 = min(max(0, 秒数), 时长)
+        播放器.currentTime = 位置
+    }
+}

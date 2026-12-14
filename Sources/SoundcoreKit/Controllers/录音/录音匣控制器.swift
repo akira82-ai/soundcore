@@ -25,6 +25,10 @@ public final class 录音匣控制器 {
             .map { ($0, 分组[$0, default: []]) }
     }
 
+    public func 回听文件(编号: UInt32) -> URL {
+        录音库.回听文件(编号: 编号)
+    }
+
     public func 切换加星(_ 条目: 本机录音库.条目) throws {
         try 录音库.设置加星(条目.已加星 != true, 编号: 条目.编号)
     }
