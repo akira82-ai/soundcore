@@ -35,15 +35,9 @@ public final class 转录控制器 {
     public private(set) var 密钥状态错误: String?
     private let 目录: URL
 
-    private var 环境密钥: String? {
-        guard let 值 = ProcessInfo.processInfo.environment["DEEPSEEK_API_KEY"]?
-            .trimmingCharacters(in: .whitespacesAndNewlines), !值.isEmpty else { return nil }
-        return 值
-    }
-
     public func 刷新密钥状态() {
         do {
-            已配置密钥 = try 转录密钥.已保存() || 环境密钥 != nil
+            已配置密钥 = try 转录密钥.已保存() || 转录密钥.环境密钥 != nil
             密钥状态错误 = nil
         } catch {
             已配置密钥 = false
@@ -85,7 +79,7 @@ public final class 转录控制器 {
         执行中[编号] = Task {
             defer { 执行中[编号] = nil }
             do {
-                guard let 密钥 = try 转录密钥.读取() ?? 环境密钥 else {
+                guard let 密钥 = try 转录密钥.读取可用密钥() else {
                     throw 转录错误("请先配置 DeepSeek API Key")
                 }
                 let 工作文件 = 文件(编号, 工作中: true)

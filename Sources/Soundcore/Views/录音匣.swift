@@ -6,12 +6,12 @@ struct 录音匣: View {
         case 全部 = "录音匣"
         case 未转录, 待整理, 加星
 
-        var 待接入: Bool { self == .待整理 }
     }
 
     let 控制器: 录音匣控制器
     let 设备: 设备控制器
     let 转录: 转录控制器
+    let 整理: 整理控制器
     @State private var 刚完成: 本机录音库.条目?
     @State private var 当前范围: 范围 = .全部
     @State private var 展开 = true
@@ -33,8 +33,12 @@ struct 录音匣: View {
     private let 蓝色 = Color(red: 24 / 255, green: 90 / 255, blue: 202 / 255)
 
     var body: some View {
-        let 分组 = 当前范围.待接入 ? [] : 控制器.分组(搜索: 搜索, 仅加星: 当前范围 == .加星, 包含: {
-            当前范围 != .未转录 || 转录.文字稿列表[$0.编号] == nil
+        let 分组 = 控制器.分组(搜索: 搜索, 仅加星: 当前范围 == .加星, 包含: {
+            switch 当前范围 {
+            case .未转录: 转录.文字稿列表[$0.编号] == nil
+            case .待整理: !待整理项($0.编号).isEmpty
+            default: true
+            }
         }, 补充匹配: { 命中($0) != nil })
         let 列表 = 分组.flatMap(\.录音)
         let 条目 = 刚完成 ?? 列表.first { $0.id == 选中 } ?? 列表.first
@@ -68,19 +72,19 @@ struct 录音匣: View {
                         }
                         .overlay {
                             if 列表.isEmpty {
-                                Text(当前范围.待接入 ? "处理状态尚未接入" : "没有录音")
+                                Text(当前范围 == .待整理 ? "没有待整理的录音" : "没有录音")
                                     .foregroundStyle(次要色)
                             }
                         }
                     }
                     .frame(width: (窄窗 ? 215 : 290) - 1)
                     竖线
-                    详情(条目, 边距: min(36, max(15, 几何.size.width * 0.03)))
+                    详情(条目, 有下一条: !列表.isEmpty, 边距: min(36, max(15, 几何.size.width * 0.03)))
                 }
             }
         }
         .onChange(of: 列表.map(\.编号)) { 旧列表, 新列表 in
-            guard 当前范围 == .未转录, 刚完成 == nil,
+            guard 当前范围 == .未转录 || 当前范围 == .待整理, 刚完成 == nil,
                   let 编号 = 选中 ?? 旧列表.first,
                   !新列表.contains(编号), 转录.文字稿列表[编号] != nil else { return }
             刚完成 = 控制器.所有录音.first { $0.编号 == 编号 }
@@ -90,6 +94,10 @@ struct 录音匣: View {
         .font(字体(14))
         .tint(蓝色)
         .environment(\.colorScheme, .light)
+    }
+
+    private func 待整理项(_ 编号: UInt32) -> [整理控制器.类型] {
+        整理.待整理(编号, 转录.文字稿列表[编号])
     }
 
     private var 顶栏: some View {
@@ -159,6 +167,10 @@ struct 录音匣: View {
                     Text(控制器.所有录音.filter { 转录.文字稿列表[$0.编号] == nil }.count, format: .number)
                         .font(字体(12)).monospacedDigit()
                 }
+                if 范围 == .待整理 {
+                    Text(控制器.所有录音.filter { !待整理项($0.编号).isEmpty }.count, format: .number)
+                        .font(字体(12)).monospacedDigit()
+                }
                 if 范围 == .全部 {
                     Text(控制器.总数, format: .number)
                         .font(字体(12)).monospacedDigit().fixedSize()
@@ -214,6 +226,11 @@ struct 录音匣: View {
                     let 秒 = Int(Double(段.开始帧) / 稿.采样率)
                     Text("\(秒 / 60):\(String(format: "%02d", 秒 % 60)) · ") +
                         Text(高亮(段.文字 ?? "", 搜索: 搜索))
+                } else if 当前范围 == .待整理 {
+                    Text(待整理项(录音.编号).map { 类型 in
+                        let 键 = 整理控制器.键(录音.编号, 类型)
+                        return 整理.已有(键) ? "\(类型.rawValue)待更新" : (类型 == .摘要 ? "缺摘要" : "待提取待办")
+                    }.joined(separator: " · ")).foregroundStyle(次要色).lineLimit(1)
                 } else {
                     Text("录音豆 · \(时长(录音))").foregroundStyle(次要色).lineLimit(1)
                 }
@@ -237,7 +254,7 @@ struct 录音匣: View {
         return 转录.文字稿列表[录音.编号]?.段落列表.first { $0.文字?.localizedStandardContains(词) == true }
     }
 
-    private func 详情(_ 条目: 本机录音库.条目?, 边距: CGFloat) -> some View {
+    private func 详情(_ 条目: 本机录音库.条目?, 有下一条: Bool, 边距: CGFloat) -> some View {
         VStack(spacing: 0) {
             栏头(高度: 55) {
                 if let 条目 {
@@ -273,11 +290,12 @@ struct 录音匣: View {
                             标记: 条目.标记,
                             次要色: 次要色,
                             边线色: 边线色,
-                            编号: 条目.编号, 转录: 转录, 搜索: 搜索,
+                            编号: 条目.编号, 转录: 转录, 整理: 整理, 搜索: 搜索,
+                            初始整理页: 当前范围 == .待整理 ? 待整理项(条目.编号).first : nil,
                             命中帧: 命中(条目)?.开始帧
                         )
                         .id(条目.编号)
-                        if 刚完成 != nil {
+                        if 刚完成 != nil && 有下一条 {
                             Button("处理下一条 →") { 刚完成 = nil; 选中 = nil }
                         }
                     }

@@ -20,11 +20,14 @@ struct 录音回听: View {
     let 边线色: Color
     let 编号: UInt32
     let 转录: 转录控制器
+    let 整理: 整理控制器
     let 搜索: String
+    let 初始整理页: 整理控制器.类型?
     let 命中帧: Int64?
     @State private var 显示转录设置 = false
     @State private var 编辑索引: Int?
     @State private var 编辑文字 = ""
+    @State private var 所选变更: Set<UUID> = []
     @State private var 编辑错误: String?
 
     @State private var 回听 = 回听控制器()
@@ -81,9 +84,14 @@ struct 录音回听: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .bottom) { 边线色.frame(height: 1) }
             if 当前页签 == .文字稿 { 文字稿内容 }
-            else { Text(当前页签.空状态).font(.footnote).foregroundStyle(次要色) }
+            else { 整理内容(当前页签 == .摘要 ? .摘要 : .待办) }
         }
-        .onAppear { 回听.打开(文件); 定位命中() }
+        .onAppear {
+            回听.打开(文件)
+            if let 初始整理页 { 当前页签 = 初始整理页 == .摘要 ? .摘要 : .待办 }
+            定位命中()
+        }
+        .onChange(of: 当前页签) { 所选变更.removeAll() }
         .onChange(of: 命中帧) { 定位命中() }
         .onChange(of: 搜索) { 定位命中() }
         .sheet(isPresented: Binding(get: { 编辑索引 != nil }, set: { if !$0 { 编辑索引 = nil } })) {
@@ -106,6 +114,93 @@ struct 录音回听: View {
         }
         .onDisappear { 回听.暂停() }
         .task(id: 回听.正在播放) { await 回听.更新播放进度() }
+    }
+
+    private func 整理内容(_ 类型: 整理控制器.类型) -> some View {
+        let 键 = 整理控制器.键(编号, 类型)
+        let 稿 = 转录.文字稿列表[编号]
+        let 过期 = 整理.已过期(键, 稿)
+        let 已有 = 整理.已有(键)
+        let 忙 = 整理.处理中.contains(键)
+        let 结果 = 整理.结果列表[编号]
+        let 其他: 整理控制器.类型 = 类型 == .摘要 ? .待办 : .摘要
+        let 首次 = 类型 == .摘要 ? "生成摘要" : "提取待办"
+        let 重做 = 类型 == .摘要 ? "重新生成摘要" : "重新提取待办"
+
+        return VStack(alignment: .leading, spacing: 10) {
+            if 过期 {
+                异常提示("此\(类型.rawValue)基于旧版文字稿")
+            }
+            if let 错误 = 整理.错误[键] {
+                异常提示(已有 ? "\(错误) · 当前结果仍可用" : 错误)
+            }
+            if 忙 {
+                ProgressView("正在处理\(类型.rawValue)…").controlSize(.small)
+            } else if 稿?.有文字 != true {
+                Button("打开文字稿") { 当前页签 = .文字稿 }
+            } else if let 草稿 = 整理.草稿列表[键], !过期 {
+                整理预览(键, 草稿: 草稿, 稿: 稿)
+            } else {
+                HStack {
+                    if !已有 { Text(当前页签.空状态).foregroundStyle(次要色) }
+                    Spacer()
+                    Button(整理.错误[键] == nil ? (过期 ? "重新生成" : 已有 ? 重做 : 首次)
+                           : (过期 || 类型 == .摘要 ? "重试生成" : "重试提取")) {
+                        所选变更.removeAll()
+                        Task { await 整理.生成(键, 转录: 转录) }
+                    }
+                }
+            }
+            if 类型 == .摘要, let 摘要 = 结果?.摘要 {
+                Text(摘要).textSelection(.enabled)
+            }
+            if 类型 == .待办, let 待办 = 结果?.待办列表 {
+                if 待办.isEmpty { Text("未发现待办").foregroundStyle(次要色) }
+                ForEach(待办) { 条 in
+                    Toggle(条.正文, isOn: Binding(get: { 条.完成 }, set: { _ in 整理.切换待办(编号, 条.id) }))
+                        .toggleStyle(.checkbox)
+                }
+            }
+            if 初始整理页 != nil && 整理.待整理(编号, 稿).contains(其他) {
+                Button("去\(其他.rawValue)") { 当前页签 = 其他 == .摘要 ? .摘要 : .待办 }
+            }
+        }
+    }
+
+    private func 整理预览(_ 键: 整理控制器.键, 草稿: 整理控制器.草稿,
+                          稿: 转录控制器.文字稿?) -> some View {
+        let 旧 = 整理.结果列表[编号]?.待办列表 ?? []
+        let 新 = 草稿.内容.待办列表 ?? []
+        let 增 = 新.filter { 条 in !旧.contains { $0.id == 条.id } }
+        let 减 = 旧.filter { 条 in !新.contains { $0.id == 条.id } }
+
+        return VStack(alignment: .leading, spacing: 6) {
+            if 键.类型 == .摘要, let 摘要 = 草稿.内容.摘要 {
+                Text("新版摘要待确认").font(.headline)
+                Text(摘要).textSelection(.enabled)
+            } else {
+                Text("待办变更待确认").font(.headline)
+                ForEach(增) { 变更选择("新增", $0) }
+                ForEach(减) { 变更选择("移除", $0) }
+                if 增.isEmpty && 减.isEmpty { Text("没有待办变更") }
+            }
+            HStack {
+                Button("保留当前结果") { 整理.保留(键) }
+                Button(键.类型 == .摘要 ? "替换摘要" : 增.isEmpty && 减.isEmpty ? "确认无变更" : "应用所选变更") {
+                    整理.确认(键, 稿: 稿, 选中: 所选变更)
+                }
+                .disabled(键.类型 == .待办 && !(增.isEmpty && 减.isEmpty) && 所选变更.isEmpty)
+            }
+        }
+        .padding(8)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func 变更选择(_ 动作: String, _ 条: 整理控制器.待办) -> some View {
+        Toggle("\(动作) · \(条.正文)", isOn: Binding(get: { 所选变更.contains(条.id) }, set: { 选中 in
+            if 选中 { 所选变更.insert(条.id) } else { 所选变更.remove(条.id) }
+        }))
+        .toggleStyle(.checkbox)
     }
 
     private func 定位命中() {

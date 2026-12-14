@@ -10,6 +10,16 @@ enum 转录密钥 {
         ]
     }
 
+    static var 环境密钥: String? {
+        guard let 值 = ProcessInfo.processInfo.environment["DEEPSEEK_API_KEY"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !值.isEmpty else { return nil }
+        return 值
+    }
+
+    static func 读取可用密钥() throws -> String? {
+        try 读取() ?? 环境密钥
+    }
+
     static func 已保存() throws -> Bool {
         let 状态 = SecItemCopyMatching(查询 as CFDictionary, nil)
         if 状态 == errSecItemNotFound { return false }

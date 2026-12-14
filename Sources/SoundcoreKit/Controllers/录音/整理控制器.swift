@@ -1,0 +1,161 @@
+import CryptoKit
+import Foundation
+import Observation
+
+@MainActor @Observable
+public final class 整理控制器 {
+    public enum 类型: String, CaseIterable, Sendable {
+        case 摘要, 待办
+    }
+
+    public struct 待办: Codable, Identifiable, Equatable {
+        public var id = UUID()
+        public var 正文: String
+        public var 完成 = false
+    }
+
+    public struct 结果: Codable, Equatable {
+        public var 摘要: String?
+        public var 待办列表: [待办]?
+        fileprivate var 摘要来源: String?
+        fileprivate var 待办来源: String?
+    }
+
+    public struct 草稿 {
+        fileprivate let 来源: String
+        public let 内容: 结果
+    }
+
+    public struct 键: Hashable {
+        public let 编号: UInt32
+        public let 类型: 类型
+
+        public init(_ 编号: UInt32, _ 类型: 类型) {
+            self.编号 = 编号
+            self.类型 = 类型
+        }
+    }
+
+    public private(set) var 结果列表: [UInt32: 结果] = [:]
+    public private(set) var 草稿列表: [键: 草稿] = [:]
+    public private(set) var 处理中: Set<键> = []
+    public private(set) var 错误: [键: String] = [:]
+    private let 目录: URL
+    private let 请求: (String, 类型) async throws -> 整理服务.产出
+
+    public convenience init(目录: URL) throws {
+        try self.init(目录: 目录, 请求: 整理服务.生成)
+    }
+
+    init(目录: URL, 请求: @escaping (String, 类型) async throws -> 整理服务.产出) throws {
+        self.目录 = 目录
+        self.请求 = 请求
+        try FileManager.default.createDirectory(at: 目录, withIntermediateDirectories: true)
+        for 文件 in try FileManager.default.contentsOfDirectory(at: 目录, includingPropertiesForKeys: nil)
+        where 文件.pathExtension == "json" {
+            guard let 编号 = UInt32(文件.deletingPathExtension().lastPathComponent) else { continue }
+            结果列表[编号] = try JSONDecoder().decode(结果.self, from: Data(contentsOf: 文件))
+        }
+    }
+
+    public func 已有(_ 键: 键) -> Bool {
+        let 结果 = 结果列表[键.编号]
+        return 键.类型 == .摘要 ? 结果?.摘要 != nil : 结果?.待办列表 != nil
+    }
+
+    public func 已过期(_ 键: 键, _ 稿: 转录控制器.文字稿?) -> Bool {
+        guard let 稿, 稿.有文字, 已有(键), let 结果 = 结果列表[键.编号] else { return false }
+        return (键.类型 == .摘要 ? 结果.摘要来源 : 结果.待办来源) != 来源(稿)
+    }
+
+    public func 待整理(_ 编号: UInt32, _ 稿: 转录控制器.文字稿?) -> [类型] {
+        guard 稿?.有文字 == true else { return [] }
+        return 类型.allCases.filter {
+            let 键 = 键(编号, $0)
+            return !已有(键) || 已过期(键, 稿)
+        }
+    }
+
+    public func 生成(_ 键: 键, 转录: 转录控制器) async {
+        guard let 稿 = 转录.文字稿列表[键.编号], 稿.有文字, 处理中.insert(键).inserted else { return }
+        let 版本 = 来源(稿)
+        let 直接保存 = !已有(键) || 已过期(键, 稿)
+        错误[键] = nil
+        defer { 处理中.remove(键) }
+
+        do {
+            let 正文 = 稿.段落列表.compactMap(\.文字).joined(separator: "\n")
+            let 回复 = try await 请求(正文, 键.类型)
+            guard let 当前稿 = 转录.文字稿列表[键.编号], 来源(当前稿) == 版本 else {
+                throw 整理错误("文字稿已变化，请重新生成")
+            }
+            var 更新 = 结果列表[键.编号] ?? 结果()
+            switch 键.类型 {
+            case .摘要:
+                更新.摘要 = 回复.摘要
+                更新.摘要来源 = 版本
+            case .待办:
+                var 原有 = (更新.待办列表 ?? []).reduce(into: [String: 待办]()) { $0[$1.正文] = $1 }
+                更新.待办列表 = 回复.待办列表.map { 正文 in
+                    原有.removeValue(forKey: 正文) ?? 待办(正文: 正文)
+                }
+                更新.待办来源 = 版本
+            }
+            if 直接保存 { try 保存(更新, 编号: 键.编号) }
+            else { 草稿列表[键] = 草稿(来源: 版本, 内容: 更新) }
+        } catch {
+            错误[键] = error.localizedDescription
+        }
+    }
+
+    public func 确认(_ 键: 键, 稿: 转录控制器.文字稿?, 选中: Set<UUID>? = nil) {
+        guard let 草稿 = 草稿列表[键], let 稿, 草稿.来源 == 来源(稿) else {
+            草稿列表[键] = nil
+            错误[键] = "文字稿已变化，请重新生成"
+            return
+        }
+        var 当前 = 结果列表[键.编号] ?? 结果()
+        switch 键.类型 {
+        case .摘要:
+            当前.摘要 = 草稿.内容.摘要
+            当前.摘要来源 = 草稿.来源
+        case .待办:
+            let 旧 = 当前.待办列表 ?? []
+            let 新 = 草稿.内容.待办列表 ?? []
+            let 旧编号 = Set(旧.map(\.id))
+            let 新编号 = Set(新.map(\.id))
+            let 选择 = 选中 ?? 旧编号.symmetricDifference(新编号)
+            当前.待办列表 = 旧.filter { 新编号.contains($0.id) || !选择.contains($0.id) }
+                + 新.filter { !旧编号.contains($0.id) && 选择.contains($0.id) }
+            当前.待办来源 = 草稿.来源
+        }
+        do {
+            try 保存(当前, 编号: 键.编号)
+            草稿列表[键] = nil
+            错误[键] = nil
+        } catch { 错误[键] = error.localizedDescription }
+    }
+
+    public func 保留(_ 键: 键) { 草稿列表[键] = nil }
+
+    public func 切换待办(_ 编号: UInt32, _ id: UUID) {
+        let 键 = 键(编号, .待办)
+        guard var 结果 = 结果列表[编号],
+              let 索引 = 结果.待办列表?.firstIndex(where: { $0.id == id }) else { return }
+        结果.待办列表?[索引].完成.toggle()
+        do {
+            try 保存(结果, 编号: 编号)
+            错误[键] = nil
+        } catch { 错误[键] = error.localizedDescription }
+    }
+
+    private func 保存(_ 结果: 结果, 编号: UInt32) throws {
+        try JSONEncoder().encode(结果).write(to: 目录.appendingPathComponent("\(编号).json"), options: .atomic)
+        结果列表[编号] = 结果
+    }
+
+    private func 来源(_ 稿: 转录控制器.文字稿) -> String {
+        let 正文 = 稿.段落列表.compactMap(\.文字).joined(separator: "\n")
+        return SHA256.hash(data: Data(正文.utf8)).description
+    }
+}
