@@ -14,6 +14,10 @@ struct 录音匣: View {
     let 整理: 整理控制器
     @State private var 刚完成: 本机录音库.条目?
     @State private var 当前范围: 范围 = .全部
+    @State private var 当前标签: String?
+    @State private var 标签筛选: 整理控制器.类型?
+    @State private var 标签定位 = 0
+    @State private var 选中结果: 整理控制器.键?
     @State private var 展开 = true
     @State private var 搜索 = ""
     @State private var 选中: UInt32?
@@ -39,9 +43,22 @@ struct 录音匣: View {
             case .待整理: !待整理项($0.编号).isEmpty
             default: true
             }
-        }, 补充匹配: { 命中($0) != nil })
+        }, 补充匹配: { 录音 in
+            if 当前标签 == nil { return 命中(录音) != nil }
+            return 整理控制器.类型.allCases.contains { 标签搜索匹配(录音, 类型: $0) }
+        })
         let 列表 = 分组.flatMap(\.录音)
-        let 条目 = 刚完成 ?? 列表.first { $0.id == 选中 } ?? 列表.first
+        let 标签结果 = 当前标签.map { 标签 in
+            列表.flatMap { 录音 in
+                整理控制器.类型.allCases.compactMap { 类型 -> 整理控制器.键? in
+                    let 键 = 整理控制器.键(录音.编号, 类型)
+                    return (标签筛选 == nil || 标签筛选 == 类型) && 整理.标签(键).contains(标签) && 标签搜索匹配(录音, 类型: 类型) ? 键 : nil
+                }
+            }
+        }
+        let 当前结果 = 标签结果?.first { $0 == 选中结果 } ?? 标签结果?.first
+        let 条目 = 当前标签 == nil ? (刚完成 ?? 列表.first { $0.id == 选中 } ?? 列表.first)
+            : 列表.first { $0.编号 == 当前结果?.编号 }
 
         GeometryReader { 几何 in
             let 窄窗 = 几何.size.width <= 820
@@ -52,17 +69,26 @@ struct 录音匣: View {
                     竖线
                     VStack(spacing: 0) {
                         栏头 {
-                            Text(当前范围.rawValue).font(字体(16, .semibold))
+                            Text(当前标签 ?? 当前范围.rawValue).font(字体(16, .semibold))
                             Spacer()
-                            Text("\(列表.count) 条").font(字体(12)).foregroundStyle(次要色)
+                            Text("\(标签结果?.count ?? 列表.count) 条").font(字体(12)).foregroundStyle(次要色)
                         }
+                        if 当前标签 != nil { 标签筛选栏 }
                         ScrollView {
                             LazyVStack(spacing: 0) {
-                                ForEach(分组, id: \.日期) { 组 in
-                                    日期栏(组.日期, 数量: 组.录音.count)
-                                    if !收起日期.contains(组.日期) {
-                                        ForEach(组.录音) { 录音 in
-                                            录音行(录音, 已选: 条目?.id == 录音.id)
+                                if let 标签结果 {
+                                    ForEach(标签结果, id: \.self) { 键 in
+                                        if let 录音 = 列表.first(where: { $0.编号 == 键.编号 }) {
+                                            标签结果行(录音, 键: 键, 已选: 当前结果 == 键)
+                                        }
+                                    }
+                                } else {
+                                    ForEach(分组, id: \.日期) { 组 in
+                                        日期栏(组.日期, 数量: 组.录音.count)
+                                        if !收起日期.contains(组.日期) {
+                                            ForEach(组.录音) { 录音 in
+                                                录音行(录音, 已选: 条目?.id == 录音.id)
+                                            }
                                         }
                                     }
                                 }
@@ -71,15 +97,15 @@ struct 录音匣: View {
                             .padding(.vertical, 4)
                         }
                         .overlay {
-                            if 列表.isEmpty {
-                                Text(当前范围 == .待整理 ? "没有待整理的录音" : "没有录音")
+                            if (标签结果?.count ?? 列表.count) == 0 {
+                                Text(当前标签 != nil ? "没有匹配的内容" : 当前范围 == .待整理 ? "没有待整理的录音" : "没有录音")
                                     .foregroundStyle(次要色)
                             }
                         }
                     }
                     .frame(width: (窄窗 ? 215 : 290) - 1)
                     竖线
-                    详情(条目, 有下一条: !列表.isEmpty, 边距: min(36, max(15, 几何.size.width * 0.03)))
+                    详情(条目, 标签页: 当前结果?.类型, 有下一条: !列表.isEmpty, 边距: min(36, max(15, 几何.size.width * 0.03)))
                 }
             }
         }
@@ -145,7 +171,22 @@ struct 录音匣: View {
                 范围按钮(.待整理, 图标: "◫", 缩进: 18)
             }
             范围按钮(.加星, 图标: "☆")
-            Spacer()
+            Text("标签").font(字体(12, .semibold)).foregroundStyle(次要色)
+                .padding(.leading, 9).padding(.top, 11)
+            ScrollView {
+                VStack(spacing: 4) {
+                    ForEach(整理.标签目录, id: \.self) { 标签 in
+                        Button { 打开标签(标签) } label: {
+                            Text("# \(标签)").lineLimit(1).padding(.leading, 10)
+                                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .background(当前标签 == 标签 ? 选中行色 : .clear, in: RoundedRectangle(cornerRadius: 7))
+                        .accessibilityAddTraits(当前标签 == 标签 ? .isSelected : [])
+                    }
+                }
+            }
             录音豆状态卡(设备: 设备)
                 .padding(.bottom, 9)
         }
@@ -156,8 +197,8 @@ struct 录音匣: View {
 
     private func 范围按钮(_ 范围: 范围, 图标: String, 缩进: CGFloat = 10, 窄窗: Bool = false) -> some View {
         Button {
-            if 范围 == .全部 && 当前范围 == .全部 { 展开.toggle() }
-            else { 当前范围 = 范围; 刚完成 = nil; 搜索 = "" }
+            if 范围 == .全部 && 当前范围 == .全部 && 当前标签 == nil { 展开.toggle() }
+            else { 当前标签 = nil; 当前范围 = 范围; 刚完成 = nil; 搜索 = "" }
         } label: {
             HStack(spacing: 窄窗 ? 3 : 8) {
                 Text(图标).accessibilityHidden(true)
@@ -184,10 +225,75 @@ struct 录音匣: View {
         }
         .buttonStyle(.plain)
         .font(字体(14))
-        .foregroundStyle(当前范围 == 范围 ? Color(red: 20 / 255, green: 76 / 255, blue: 170 / 255) : 正文色)
-        .background(当前范围 == 范围 ? Color(red: 223 / 255, green: 234 / 255, blue: 1) : .clear,
+        .foregroundStyle(当前标签 == nil && 当前范围 == 范围 ? Color(red: 20 / 255, green: 76 / 255, blue: 170 / 255) : 正文色)
+        .background(当前标签 == nil && 当前范围 == 范围 ? Color(red: 223 / 255, green: 234 / 255, blue: 1) : .clear,
                     in: RoundedRectangle(cornerRadius: 7))
-        .accessibilityAddTraits(当前范围 == 范围 ? .isSelected : [])
+        .accessibilityAddTraits(当前标签 == nil && 当前范围 == 范围 ? .isSelected : [])
+    }
+
+    private func 打开标签(_ 标签: String) {
+        当前范围 = .全部
+        当前标签 = 标签
+        标签筛选 = nil
+        选中结果 = nil
+        刚完成 = nil
+        搜索 = ""
+    }
+
+    private var 标签筛选栏: some View {
+        HStack {
+            标签筛选按钮(nil, 标题: "全部")
+            标签筛选按钮(.摘要, 标题: "摘要")
+            标签筛选按钮(.待办, 标题: "待办")
+            Spacer()
+        }
+        .padding(8)
+        .overlay(alignment: .bottom) { 横线 }
+    }
+
+    private func 标签筛选按钮(_ 类型: 整理控制器.类型?, 标题: String) -> some View {
+        Button { 标签筛选 = 类型 } label: {
+            Text(标题).padding(.horizontal, 7).padding(.vertical, 3)
+        }
+        .buttonStyle(.plain)
+        .background(标签筛选 == 类型 ? 选中行色 : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .accessibilityAddTraits(标签筛选 == 类型 ? .isSelected : [])
+    }
+
+    private func 标签搜索匹配(_ 录音: 本机录音库.条目, 类型: 整理控制器.类型) -> Bool {
+        let 词 = 搜索.trimmingCharacters(in: .whitespacesAndNewlines)
+        if 词.isEmpty || 录音.标题.localizedStandardContains(词) { return true }
+        let 结果 = 整理.结果列表[录音.编号]
+        if 类型 == .摘要 { return 结果?.摘要?.localizedStandardContains(词) == true }
+        return 结果?.待办列表?.contains { $0.正文.localizedStandardContains(词) } == true
+    }
+
+    private func 标签结果行(_ 录音: 本机录音库.条目, 键: 整理控制器.键, 已选: Bool) -> some View {
+        let 结果 = 整理.结果列表[录音.编号]
+        let 预览 = 键.类型 == .摘要 ? 结果?.摘要 : "\(结果?.待办列表?.count ?? 0) 项待办"
+        return Button { 选中结果 = 键; 标签定位 += 1 } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text(录音.标题).font(字体(14, .semibold)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let 时间 = 录音.录制时间 {
+                        Text(时间.formatted(.dateTime.month().day().hour().minute()))
+                            .font(字体(11)).foregroundStyle(次要色)
+                    }
+                }
+                HStack(spacing: 5) {
+                    Text(键.类型.rawValue).padding(.horizontal, 4)
+                        .background(侧栏底色, in: RoundedRectangle(cornerRadius: 4))
+                    Text(预览 ?? "").lineLimit(1)
+                }
+                .font(字体(12)).foregroundStyle(次要色)
+            }
+            .padding(8).frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(已选 ? 选中行色 : .white, in: RoundedRectangle(cornerRadius: 7))
+        .accessibilityAddTraits(已选 ? .isSelected : [])
     }
 
     private func 日期栏(_ 日期: Date?, 数量: Int) -> some View {
@@ -254,7 +360,7 @@ struct 录音匣: View {
         return 转录.文字稿列表[录音.编号]?.段落列表.first { $0.文字?.localizedStandardContains(词) == true }
     }
 
-    private func 详情(_ 条目: 本机录音库.条目?, 有下一条: Bool, 边距: CGFloat) -> some View {
+    private func 详情(_ 条目: 本机录音库.条目?, 标签页: 整理控制器.类型?, 有下一条: Bool, 边距: CGFloat) -> some View {
         VStack(spacing: 0) {
             栏头(高度: 55) {
                 if let 条目 {
@@ -291,8 +397,9 @@ struct 录音匣: View {
                             次要色: 次要色,
                             边线色: 边线色,
                             编号: 条目.编号, 转录: 转录, 整理: 整理, 搜索: 搜索,
-                            初始整理页: 当前范围 == .待整理 ? 待整理项(条目.编号).first : nil,
-                            命中帧: 命中(条目)?.开始帧
+                            初始整理页: 标签页 ?? (当前范围 == .待整理 ? 待整理项(条目.编号).first : nil),
+                            标签页: 标签页, 标签定位: 标签定位, 打开标签: 打开标签,
+                            命中帧: 当前标签 == nil ? 命中(条目)?.开始帧 : nil
                         )
                         .id(条目.编号)
                         if 刚完成 != nil && 有下一条 {
@@ -304,7 +411,7 @@ struct 录音匣: View {
                     .padding(.vertical, 22)
                     }
                     .task(id: 搜索定位(编号: 条目.编号, 搜索: 搜索)) {
-                        guard let 命中帧 = 命中(条目)?.开始帧 else { return }
+                        guard 当前标签 == nil, let 命中帧 = 命中(条目)?.开始帧 else { return }
                         await Task.yield()
                         guard !Task.isCancelled else { return }
                         滚动.scrollTo(命中帧, anchor: .center)

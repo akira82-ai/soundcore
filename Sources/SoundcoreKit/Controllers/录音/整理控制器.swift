@@ -17,6 +17,9 @@ public final class 整理控制器 {
     public struct 结果: Codable, Equatable {
         public var 摘要: String?
         public var 待办列表: [待办]?
+        fileprivate var 摘要标签: [String]?
+        fileprivate var 待办标签: [String]?
+        fileprivate var 创建过的标签: [String]?
         fileprivate var 摘要来源: String?
         fileprivate var 待办来源: String?
     }
@@ -147,6 +150,55 @@ public final class 整理控制器 {
             try 保存(结果, 编号: 编号)
             错误[键] = nil
         } catch { 错误[键] = error.localizedDescription }
+    }
+
+    public var 标签目录: [String] {
+        var 已见: Set<String> = []
+        return 结果列表.values.flatMap { $0.创建过的标签 ?? [] }
+            .filter { 已见.insert(标签标识($0)).inserted }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    public func 标签(_ 键: 键) -> [String] {
+        let 结果 = 结果列表[键.编号]
+        return (键.类型 == .摘要 ? 结果?.摘要标签 : 结果?.待办标签) ?? []
+    }
+
+    public func 标签标识(_ 名称: String) -> String {
+        名称.trimmingCharacters(in: .whitespacesAndNewlines)
+            .precomposedStringWithCompatibilityMapping.lowercased()
+    }
+
+    public func 切换标签(_ 名称: String, 于 键: 键) throws {
+        let 名称 = 名称.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !名称.isEmpty, 名称.count <= 5 else { throw 整理错误("标签名称须为 1 至 5 个字") }
+        guard 已有(键), var 结果 = 结果列表[键.编号] else { throw 整理错误("请先生成"+键.类型.rawValue) }
+        let 标识 = 标签标识(名称)
+        var 当前 = 标签(键)
+        if let 位置 = 当前.firstIndex(where: { 标签标识($0) == 标识 }) {
+            当前.remove(at: 位置)
+        } else if let 已有 = 标签目录.first(where: { 标签标识($0) == 标识 }) {
+            当前.append(已有)
+        } else {
+            当前.append(名称)
+            结果.创建过的标签 = (结果.创建过的标签 ?? []) + [名称]
+        }
+        if 键.类型 == .摘要 { 结果.摘要标签 = 当前 }
+        else { 结果.待办标签 = 当前 }
+        try 保存(结果, 编号: 键.编号)
+    }
+
+    public func 推荐标签(_ 键: 键) async throws -> [String] {
+        guard 已有(键), let 结果 = 结果列表[键.编号] else { return [] }
+        let 正文 = 键.类型 == .摘要 ? 结果.摘要 ?? "" : (结果.待办列表 ?? []).map(\.正文).joined(separator: "\n")
+        guard !正文.isEmpty else { return [] }
+        let 目录 = 标签目录
+        let 建议 = try await 整理服务.推荐标签(正文, 已有: 目录)
+        var 已见 = Set(标签(键).map(标签标识))
+        let 候选 = 建议.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && $0.count <= 5 && 已见.insert(标签标识($0)).inserted }
+            .map { 名称 in 目录.first { 标签标识($0) == 标签标识(名称) } ?? 名称 }
+        return Array((候选.filter { 目录.contains($0) } + 候选.filter { !目录.contains($0) }).prefix(3))
     }
 
     private func 保存(_ 结果: 结果, 编号: UInt32) throws {

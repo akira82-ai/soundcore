@@ -23,6 +23,9 @@ struct 录音回听: View {
     let 整理: 整理控制器
     let 搜索: String
     let 初始整理页: 整理控制器.类型?
+    let 标签页: 整理控制器.类型?
+    let 标签定位: Int
+    let 打开标签: (String) -> Void
     let 命中帧: Int64?
     @State private var 显示转录设置 = false
     @State private var 编辑索引: Int?
@@ -91,6 +94,8 @@ struct 录音回听: View {
             if let 初始整理页 { 当前页签 = 初始整理页 == .摘要 ? .摘要 : .待办 }
             定位命中()
         }
+        .onChange(of: 标签页) { 定位标签页() }
+        .onChange(of: 标签定位) { 定位标签页() }
         .onChange(of: 当前页签) { 所选变更.removeAll() }
         .onChange(of: 命中帧) { 定位命中() }
         .onChange(of: 搜索) { 定位命中() }
@@ -114,6 +119,10 @@ struct 录音回听: View {
         }
         .onDisappear { 回听.暂停() }
         .task(id: 回听.正在播放) { await 回听.更新播放进度() }
+    }
+
+    private func 定位标签页() {
+        if let 标签页 { 当前页签 = 标签页 == .摘要 ? .摘要 : .待办 }
     }
 
     private func 整理内容(_ 类型: 整理控制器.类型) -> some View {
@@ -142,7 +151,11 @@ struct 录音回听: View {
                 整理预览(键, 草稿: 草稿, 稿: 稿)
             } else {
                 HStack {
-                    if !已有 { Text(当前页签.空状态).foregroundStyle(次要色) }
+                    if 已有 {
+                        录音标签栏(整理: 整理, 键: 键, 打开标签: 打开标签)
+                    } else {
+                        Text(当前页签.空状态).foregroundStyle(次要色)
+                    }
                     Spacer()
                     Button(整理.错误[键] == nil ? (过期 ? "重新生成" : 已有 ? 重做 : 首次)
                            : (过期 || 类型 == .摘要 ? "重试生成" : "重试提取")) {
@@ -150,6 +163,9 @@ struct 录音回听: View {
                         Task { await 整理.生成(键, 转录: 转录) }
                     }
                 }
+            }
+            if 已有 && (忙 || 稿?.有文字 != true || (整理.草稿列表[键] != nil && !过期)) {
+                录音标签栏(整理: 整理, 键: 键, 打开标签: 打开标签)
             }
             if 类型 == .摘要, let 摘要 = 结果?.摘要 {
                 Text(摘要).textSelection(.enabled)
