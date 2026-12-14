@@ -39,11 +39,11 @@ struct 设备清单块: View {
                 }
 
                 if !设备.不见的录音.isEmpty {
-                    Text("上次在录音豆里、这次不在了的录音 \(设备.不见的录音.count) 条，其中 \(设备.不见的里没下载过的) 条本机没下载过："
+                    异常提示("上次在录音豆里、这次不在了的录音 \(设备.不见的录音.count) 条，其中 \(设备.不见的里没下载过的) 条本机没下载过："
                          + 设备.不见的录音.map(String.init).joined(separator: "、"))
                 }
                 if let 问题 = 设备.最近的问题 {
-                    Text("最近的问题：" + 问题.description)
+                    异常提示("最近的问题：" + 问题.description)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

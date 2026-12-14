@@ -8,7 +8,12 @@ struct 设备连接块: View {
     var body: some View {
         GroupBox("连接") {
             VStack(alignment: .leading, spacing: 8) {
-                Text(状态文字)
+                if 设备.连接失败 || 设备.同步断开 ||
+                    设备.连接状态 == .没有蓝牙权限 || 设备.连接状态 == .蓝牙没开 {
+                    异常提示(状态文字)
+                } else {
+                    Text(状态文字)
+                }
                 HStack {
                     if 设备.连接状态 == .已连上 {
                         Button("断开", role: .destructive) { 设备.断开() }

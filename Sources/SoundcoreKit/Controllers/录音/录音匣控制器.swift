@@ -8,12 +8,15 @@ public final class 录音匣控制器 {
         self.录音库 = 录音库
     }
 
+    public var 所有录音: [本机录音库.条目] { 录音库.列表 }
+
     public var 总数: Int { 录音库.列表.count }
 
-    public func 分组(搜索: String, 仅加星: Bool) -> [(日期: Date?, 录音: [本机录音库.条目])] {
+    public func 分组(搜索: String, 仅加星: Bool, 包含: (本机录音库.条目) -> Bool = { _ in true }, 补充匹配: (本机录音库.条目) -> Bool = { _ in false }) -> [(日期: Date?, 录音: [本机录音库.条目])] {
         let 关键词 = 搜索.trimmingCharacters(in: .whitespacesAndNewlines)
         let 条目 = 录音库.列表.filter {
-            (!仅加星 || $0.已加星 == true) && (关键词.isEmpty || $0.标题.localizedStandardContains(关键词))
+            包含($0) && (!仅加星 || $0.已加星 == true) &&
+                (关键词.isEmpty || $0.标题.localizedStandardContains(关键词) || 补充匹配($0))
         }.sorted {
             if $0.录制时间 == $1.录制时间 { return $0.编号 > $1.编号 }
             return ($0.录制时间 ?? .distantPast) > ($1.录制时间 ?? .distantPast)
