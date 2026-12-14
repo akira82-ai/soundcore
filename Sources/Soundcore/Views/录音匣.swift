@@ -2,8 +2,11 @@ import SoundcoreKit
 import SwiftUI
 
 struct 录音匣: View {
-    private enum 范围 {
-        case 全部, 未转录, 待整理, 加星
+    private enum 范围: String {
+        case 全部 = "录音匣"
+        case 未转录, 待整理, 加星
+
+        var 待接入: Bool { self == .未转录 || self == .待整理 }
     }
 
     let 控制器: 录音匣控制器
@@ -11,89 +14,66 @@ struct 录音匣: View {
     @State private var 展开 = true
     @State private var 搜索 = ""
     @State private var 选中: UInt32?
+    @State private var 收起日期: Set<Date?> = []
     @State private var 错误: String?
 
-    private var 待接入: Bool { 当前范围 == .未转录 || 当前范围 == .待整理 }
+    private let 正文色 = Color(red: 32 / 255, green: 39 / 255, blue: 53 / 255)
+    private let 次要色 = Color(red: 89 / 255, green: 103 / 255, blue: 122 / 255)
+    private let 边线色 = Color(red: 224 / 255, green: 229 / 255, blue: 237 / 255)
+    private let 侧栏底色 = Color(red: 242 / 255, green: 245 / 255, blue: 250 / 255)
+    private let 选中行色 = Color(red: 232 / 255, green: 241 / 255, blue: 1)
+    private let 蓝色 = Color(red: 24 / 255, green: 90 / 255, blue: 202 / 255)
 
     var body: some View {
-        let 分组 = 待接入 ? [] : 控制器.分组(搜索: 搜索, 仅加星: 当前范围 == .加星)
-        let 条目 = 分组.lazy.flatMap(\.录音).first { $0.id == 选中 }
+        let 分组 = 当前范围.待接入 ? [] : 控制器.分组(搜索: 搜索, 仅加星: 当前范围 == .加星)
+        let 列表 = 分组.flatMap(\.录音)
+        let 条目 = 列表.first { $0.id == 选中 } ?? 列表.first
 
-        NavigationSplitView {
-            List {
-                Button {
-                    if 当前范围 == .全部 { 展开.toggle() }
-                    else { 当前范围 = .全部 }
-                } label: {
-                    HStack {
-                        Label("录音匣", systemImage: "tray")
-                        Spacer()
-                        Text(控制器.总数, format: .number)
-                        Image(systemName: 展开 ? "chevron.down" : "chevron.right")
-                    }
-                }
-                .help(展开 ? "收起录音处理入口" : "展开录音处理入口")
-                if 展开 {
-                    Button("未转录") { 当前范围 = .未转录 }
-                        .padding(.leading, 16)
-                    Button("待整理") { 当前范围 = .待整理 }
-                        .padding(.leading, 16)
-                }
-                Button { 当前范围 = .加星 } label: { Label("加星", systemImage: "star") }
-            }
-            .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 155, ideal: 175)
-        } content: {
-            List(selection: $选中) {
-                ForEach(分组, id: \.日期) { 组 in
-                    Section {
-                        ForEach(组.录音) { 录音 in
-                            VStack(alignment: .leading) {
-                                Text(录音.标题)
-                                Text("录音豆 · \(Duration.seconds(录音.时长).formatted(.time(pattern: .minuteSecond)))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+        GeometryReader { 几何 in
+            let 窄窗 = 几何.size.width <= 820
+            VStack(spacing: 0) {
+                顶栏
+                HStack(spacing: 0) {
+                    左栏(窄窗: 窄窗).frame(width: (窄窗 ? 117 : 174) - 1)
+                    竖线
+                    VStack(spacing: 0) {
+                        栏头 {
+                            Text(当前范围.rawValue).font(字体(16, .semibold))
+                            Spacer()
+                            Text("\(列表.count) 条").font(字体(12)).foregroundStyle(次要色)
+                        }
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(分组, id: \.日期) { 组 in
+                                    日期栏(组.日期, 数量: 组.录音.count)
+                                    if !收起日期.contains(组.日期) {
+                                        ForEach(组.录音) { 录音 in
+                                            录音行(录音, 已选: 条目?.id == 录音.id)
+                                        }
+                                    }
+                                }
                             }
-                            .tag(录音.id)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 4)
                         }
-                    } header: {
-                        Text(组.日期?.formatted(date: .abbreviated, time: .omitted) ?? "日期未知")
-                    }
-                }
-            }
-            .searchable(text: $搜索, placement: .automatic, prompt: "搜索录音标题")
-            .overlay {
-                if 分组.isEmpty {
-                    ContentUnavailableView(
-                        待接入 ? "处理状态尚未接入" : "没有录音", systemImage: "waveform"
-                    )
-                    .allowsHitTesting(false)
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 215, ideal: 260)
-        } detail: {
-            if let 条目 {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        Text(条目.标题).font(.title2)
-                        Spacer()
-                        Button {
-                            do { try 控制器.切换加星(条目) }
-                            catch { self.错误 = String(describing: error) }
-                        } label: {
-                            Label(条目.已加星 == true ? "取消加星" : "加星",
-                                  systemImage: 条目.已加星 == true ? "star.fill" : "star")
+                        .overlay {
+                            if 列表.isEmpty {
+                                Text(当前范围.待接入 ? "处理状态尚未接入" : "没有录音")
+                                    .foregroundStyle(次要色)
+                            }
                         }
                     }
-                    Text(条目.录制时间?.formatted() ?? "日期未知")
-                        .foregroundStyle(.secondary)
-                    Spacer()
+                    .frame(width: (窄窗 ? 215 : 290) - 1)
+                    竖线
+                    详情(条目, 边距: min(36, max(15, 几何.size.width * 0.03)))
                 }
-                .padding()
-            } else {
-                ContentUnavailableView("选择一条录音", systemImage: "waveform")
             }
         }
+        .background(.white)
+        .foregroundStyle(正文色)
+        .font(字体(14))
+        .tint(蓝色)
+        .environment(\.colorScheme, .light)
         .alert("加星状态保存失败", isPresented: Binding(
             get: { 错误 != nil },
             set: { if !$0 { 错误 = nil } }
@@ -102,5 +82,193 @@ struct 录音匣: View {
         } message: {
             Text(错误 ?? "")
         }
+    }
+
+    private var 顶栏: some View {
+        HStack(spacing: 9) {
+            Text("Soundcore")
+                .font(.system(size: 20, weight: .bold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                Text("⌕").accessibilityHidden(true)
+                TextField("搜索录音标题", text: $搜索)
+                    .textFieldStyle(.plain)
+                if !搜索.isEmpty {
+                    Button { 搜索 = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("清空搜索")
+                }
+            }
+            .padding(.horizontal, 10)
+            .frame(width: 365, height: 38)
+            .background(Color(red: 237 / 255, green: 242 / 255, blue: 249 / 255),
+                        in: RoundedRectangle(cornerRadius: 8))
+            .overlay {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(边线色)
+                    .allowsHitTesting(false)
+            }
+            Color.clear.frame(maxWidth: .infinity).accessibilityHidden(true)
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 63)
+        .background(Color(red: 248 / 255, green: 250 / 255, blue: 253 / 255))
+        .overlay(alignment: .bottom) { 横线 }
+    }
+
+    private func 左栏(窄窗: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("录音")
+                .font(字体(12, .semibold))
+                .foregroundStyle(次要色)
+                .padding(.leading, 9)
+                .padding(.top, 11)
+            范围按钮(.全部, 图标: "▤", 窄窗: 窄窗)
+            if 展开 {
+                范围按钮(.未转录, 图标: "≡", 缩进: 18)
+                范围按钮(.待整理, 图标: "◫", 缩进: 18)
+            }
+            范围按钮(.加星, 图标: "☆")
+            Spacer()
+        }
+        .padding(.horizontal, 9)
+        .padding(.top, 18)
+        .background(侧栏底色)
+    }
+
+    private func 范围按钮(_ 范围: 范围, 图标: String, 缩进: CGFloat = 10, 窄窗: Bool = false) -> some View {
+        Button {
+            if 范围 == .全部 && 当前范围 == .全部 { 展开.toggle() }
+            else { 当前范围 = 范围 }
+        } label: {
+            HStack(spacing: 窄窗 ? 3 : 8) {
+                Text(图标).accessibilityHidden(true)
+                Text(范围.rawValue).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 0)
+                if 范围 == .全部 {
+                    Text(控制器.总数, format: .number)
+                        .font(字体(12)).monospacedDigit().fixedSize()
+                    Text(展开 ? "▾" : "▸").fixedSize().accessibilityHidden(true)
+                }
+            }
+            .padding(.leading, 窄窗 ? 4 : 缩进)
+            .padding(.trailing, 窄窗 ? 4 : 7)
+            .frame(height: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .font(字体(14))
+        .foregroundStyle(当前范围 == 范围 ? Color(red: 20 / 255, green: 76 / 255, blue: 170 / 255) : 正文色)
+        .background(当前范围 == 范围 ? Color(red: 223 / 255, green: 234 / 255, blue: 1) : .clear,
+                    in: RoundedRectangle(cornerRadius: 7))
+        .accessibilityAddTraits(当前范围 == 范围 ? .isSelected : [])
+    }
+
+    private func 日期栏(_ 日期: Date?, 数量: Int) -> some View {
+        Button {
+            if 收起日期.contains(日期) { 收起日期.remove(日期) }
+            else { 收起日期.insert(日期) }
+        } label: {
+            HStack(spacing: 6) {
+                Text(收起日期.contains(日期) ? "▸" : "▾").accessibilityHidden(true)
+                Text(日期标题(日期))
+                Spacer()
+                Text(数量, format: .number).monospacedDigit()
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 27)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .font(字体(12))
+        .foregroundStyle(次要色)
+        .padding(.top, 6)
+    }
+
+    private func 录音行(_ 录音: 本机录音库.条目, 已选: Bool) -> some View {
+        Button { 选中 = 录音.id } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 9) {
+                    Text(录音.标题).font(字体(14, .semibold)).lineLimit(1)
+                    Spacer(minLength: 0)
+                    if let 时间 = 录音.录制时间 {
+                        Text(时间.formatted(.dateTime.hour().minute()))
+                            .font(字体(12)).foregroundStyle(次要色)
+                    }
+                }
+                Text("录音豆 · \(时长(录音))").foregroundStyle(次要色).lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 62)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(已选 ? 选中行色 : .white, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(alignment: .bottom) {
+            if !已选 { 横线.opacity(0.55) }
+        }
+        .padding(.vertical, 2)
+        .accessibilityAddTraits(已选 ? .isSelected : [])
+    }
+
+    private func 详情(_ 条目: 本机录音库.条目?, 边距: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            栏头(高度: 55) {
+                if let 条目 {
+                    Button {
+                        do { try 控制器.切换加星(条目) }
+                        catch { self.错误 = String(describing: error) }
+                    } label: {
+                        Text(条目.已加星 == true ? "★ 已加星" : "☆ 加星")
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(条目.已加星 == true ? 蓝色 : 正文色)
+                    .accessibilityLabel(条目.已加星 == true ? "取消加星" : "加星")
+                }
+                Spacer()
+            }
+            if let 条目 {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(条目.标题).font(字体(27, .bold)).tracking(-0.945)
+                        Text("\(条目.录制时间?.formatted() ?? "日期未知") · 时长：\(时长(条目))")
+                            .font(字体(12)).foregroundStyle(次要色)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 边距)
+                    .padding(.vertical, 22)
+                }
+            } else {
+                Text("选择一条录音").foregroundStyle(次要色)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func 栏头<内容: View>(高度: CGFloat = 50, @ViewBuilder _ 内容: () -> 内容) -> some View {
+        HStack(spacing: 9, content: 内容)
+            .padding(.horizontal, 13)
+            .frame(height: 高度)
+            .overlay(alignment: .bottom) { 横线 }
+    }
+
+    private var 横线: some View { 边线色.frame(height: 1).allowsHitTesting(false) }
+    private var 竖线: some View { 边线色.frame(width: 1).allowsHitTesting(false) }
+
+    private func 字体(_ 大小: CGFloat, _ 字重: Font.Weight = .regular) -> Font {
+        .custom("PingFang SC", fixedSize: 大小).weight(字重)
+    }
+
+    private func 时长(_ 录音: 本机录音库.条目) -> String {
+        Duration.seconds(录音.时长).formatted(.time(pattern: .minuteSecond))
+    }
+
+    private func 日期标题(_ 日期: Date?) -> String {
+        guard let 日期 else { return "日期未知" }
+        if Calendar.current.isDateInToday(日期) { return "今天" }
+        if Calendar.current.isDateInYesterday(日期) { return "昨天" }
+        return 日期.formatted(date: .abbreviated, time: .omitted)
     }
 }
