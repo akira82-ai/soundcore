@@ -47,4 +47,8 @@ public final class 录音匣控制器 {
     public func 切换加星(_ 条目: 本机录音库.条目) throws {
         try 录音库.设置加星(条目.已加星 != true, 编号: 条目.编号)
     }
+
+    public func 保存标题(_ 标题: String, 编号: UInt32) throws {
+        try 录音库.设置标题(标题, 编号: 编号)
+    }
 }

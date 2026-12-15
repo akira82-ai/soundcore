@@ -15,6 +15,8 @@ struct 录音回听: View {
     }
 
     let 标题: String
+    let 保存标题: (String) throws -> Void
+    let 窄详情: Bool
     let 录制信息: String
     let 文件: URL
     let 标记: [TimeInterval]
@@ -37,6 +39,10 @@ struct 录音回听: View {
     @State private var 所选变更: Set<UUID> = []
     @State private var 编辑错误: String?
     @FocusState private var 聚焦段落: Int?
+    @FocusState private var 聚焦摘要: Bool
+    @State private var 摘要草稿: String?
+    @State private var 摘要来源稿: 转录控制器.文字稿?
+    @State private var 摘要保存错误: String?
 
     @State private var 回听 = 回听控制器()
     @State private var 当前页签: 页签 = .文字稿
@@ -46,7 +52,8 @@ struct 录音回听: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(标题).font(.custom("PingFang SC", fixedSize: 27).bold()).tracking(-0.945)
+                录音标题栏(标题: 标题, 编号: 编号, 稿: 转录.文字稿列表[编号], 整理: 整理,
+                         窄详情: 窄详情, 保存: 保存标题)
                 Text(录制信息).font(.custom("PingFang SC", fixedSize: 12)).foregroundStyle(次要色)
             }
             ViewThatFits(in: .horizontal) {
@@ -114,11 +121,18 @@ struct 录音回听: View {
         .onAppear {
             回听.打开(文件)
             if let 初始整理页 { 当前页签 = 初始整理页 == .摘要 ? .摘要 : .待办 }
+            else if 转录.文字稿列表[编号]?.有文字 == true { 当前页签 = .摘要 }
             定位命中()
         }
         .onChange(of: 标签页) { 定位标签页() }
         .onChange(of: 标签定位) { 定位标签页() }
-        .onChange(of: 当前页签) { 所选变更.removeAll() }
+        .onChange(of: 当前页签) { 旧页, _ in
+            if 旧页 == .摘要 { 自动保存摘要() }
+            所选变更.removeAll()
+        }
+        .onChange(of: 聚焦摘要) { _, 已聚焦 in
+            if !已聚焦 { 自动保存摘要() }
+        }
         .onChange(of: 搜索定位序号) { 定位命中() }
         .onChange(of: 聚焦段落) { _, 新段落 in
             if 编辑索引 != 新段落, 自动保存正文() { 编辑索引 = nil }
@@ -130,11 +144,55 @@ struct 录音回听: View {
             guard !Task.isCancelled else { return }
             自动保存正文()
         }
+        .task(id: 摘要草稿) {
+            guard 摘要草稿 != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(600)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            自动保存摘要()
+        }
         .onDisappear {
             自动保存正文()
+            自动保存摘要()
             回听.暂停()
         }
         .task(id: 回听.正在播放) { await 回听.更新播放进度() }
+    }
+
+    @discardableResult
+    private func 自动保存摘要() -> Bool {
+        guard let 摘要草稿 else { return true }
+        do {
+            try 整理.保存摘要(摘要草稿, 编号: 编号, 稿: 摘要来源稿)
+            self.摘要草稿 = nil
+            摘要来源稿 = nil
+            摘要保存错误 = nil
+            return true
+        } catch {
+            摘要保存错误 = error.localizedDescription
+            return false
+        }
+    }
+
+    private var 摘要正文: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            TextField("输入摘要，自动保存", text: Binding(
+                get: { 摘要草稿 ?? 整理.结果列表[编号]?.摘要 ?? "" },
+                set: { 文字 in
+                    if 摘要草稿 == nil { 摘要来源稿 = 转录.文字稿列表[编号] }
+                    摘要草稿 = 文字
+                }
+            ), axis: .vertical)
+            .textFieldStyle(.plain)
+            .focused($聚焦摘要)
+            .accessibilityLabel("摘要正文")
+            .fixedSize(horizontal: false, vertical: true)
+            if let 摘要保存错误 {
+                异常提示("摘要自动保存失败 · \(摘要保存错误)") {
+                    Button("重试") { 自动保存摘要() }
+                }
+            }
+        }
     }
 
     @discardableResult
@@ -164,13 +222,14 @@ struct 录音回听: View {
         let 过期 = 整理.已过期(键, 稿)
         let 已有 = 整理.已有(键)
         let 忙 = 整理.处理中.contains(键)
+        let 草稿 = 整理.草稿列表[键]
         let 结果 = 整理.结果列表[编号]
         let 其他: 整理控制器.类型 = 类型 == .摘要 ? .待办 : .摘要
         let 首次 = 类型 == .摘要 ? "生成摘要" : "提取待办"
         let 重做 = 类型 == .摘要 ? "重新生成摘要" : "重新提取待办"
 
         return VStack(alignment: .leading, spacing: 10) {
-            if 过期 {
+            if 过期 && 草稿 == nil {
                 异常提示("此\(类型.rawValue)基于旧版文字稿")
             }
             if let 错误 = 整理.错误[键] {
@@ -180,7 +239,7 @@ struct 录音回听: View {
                 ProgressView("正在处理\(类型.rawValue)…").controlSize(.small)
             } else if 稿?.有文字 != true {
                 Button("打开文字稿") { 当前页签 = .文字稿 }
-            } else if let 草稿 = 整理.草稿列表[键], !过期 {
+            } else if let 草稿 {
                 整理预览(键, 草稿: 草稿, 稿: 稿)
             } else {
                 HStack {
@@ -192,17 +251,16 @@ struct 录音回听: View {
                     Spacer()
                     Button(整理.错误[键] == nil ? (过期 ? "重新生成" : 已有 ? 重做 : 首次)
                            : (过期 || 类型 == .摘要 ? "重试生成" : "重试提取")) {
+                        guard 类型 != .摘要 || 自动保存摘要() else { return }
                         所选变更.removeAll()
                         Task { await 整理.生成(键, 转录: 转录) }
                     }
                 }
             }
-            if 已有 && (忙 || 稿?.有文字 != true || (整理.草稿列表[键] != nil && !过期)) {
+            if 已有 && (忙 || 稿?.有文字 != true || 草稿 != nil) {
                 录音标签栏(整理: 整理, 键: 键, 打开标签: 打开标签)
             }
-            if 类型 == .摘要, let 摘要 = 结果?.摘要 {
-                Text(摘要).textSelection(.enabled)
-            }
+            if 类型 == .摘要 { 摘要正文 }
             if 类型 == .待办, let 待办 = 结果?.待办列表 {
                 if 待办.isEmpty { Text("未发现待办").foregroundStyle(次要色) }
                 ForEach(待办) { 条 in
@@ -234,8 +292,12 @@ struct 录音回听: View {
                 if 增.isEmpty && 减.isEmpty { Text("没有待办变更") }
             }
             HStack {
-                Button("保留当前结果") { 整理.保留(键) }
+                Button("保留当前结果") {
+                    guard 键.类型 != .摘要 || 自动保存摘要() else { return }
+                    整理.保留(键, 稿: 稿)
+                }
                 Button(键.类型 == .摘要 ? "替换摘要" : 增.isEmpty && 减.isEmpty ? "确认无变更" : "应用所选变更") {
+                    guard 键.类型 != .摘要 || 自动保存摘要() else { return }
                     整理.确认(键, 稿: 稿, 选中: 所选变更)
                 }
                 .disabled(键.类型 == .待办 && !(增.isEmpty && 减.isEmpty) && 所选变更.isEmpty)

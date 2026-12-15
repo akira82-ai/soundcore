@@ -48,6 +48,16 @@ enum 整理服务 {
         return try JSONDecoder().decode(回复.self, from: Data(内容.utf8)).tags
     }
 
+    static func 推荐标题(_ 正文: String) async throws -> String {
+        struct 回复: Decodable { let title: String }
+        let 内容 = try await 请求JSON(正文, 指令:
+            "根据录音文字稿拟一个简洁的中文标题，准确写出主题，尽量不超过 24 个汉字。返回 JSON 对象，唯一字段 title 是非空字符串。")
+        let 标题 = try JSONDecoder().decode(回复.self, from: Data(内容.utf8)).title
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !标题.isEmpty else { throw 整理错误("整理服务没有返回有效标题") }
+        return 标题
+    }
+
     private static func 请求JSON(_ 正文: String, 指令: String) async throws -> String {
         guard let 密钥 = try 转录密钥.读取可用密钥() else {
             throw 整理错误("请先在「转录设置」中配置 DeepSeek API 密钥")

@@ -43,3 +43,70 @@ import Testing
     #expect(重开.标签(摘要键) == ["ＡＢ"])
     #expect(Set(重开.标签目录) == ["试点", "ＡＢ"])
 }
+
+@Test @MainActor func 摘要手改落盘，文字稿改动后生成仅预览并保留标签() async throws {
+    let 目录 = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: 目录) }
+    let 稿目录 = 目录.appendingPathComponent("稿")
+    let 整理目录 = 目录.appendingPathComponent("整理")
+    try FileManager.default.createDirectory(at: 稿目录, withIntermediateDirectories: true)
+    let 稿 = 转录控制器.文字稿(采样率: 1, 段落列表: [.init(开始帧: 0, 结束帧: 1, 文字: "旧原话")])
+    try JSONEncoder().encode(稿).write(to: 稿目录.appendingPathComponent("1.json"))
+    let 转录 = try 转录控制器(目录: 稿目录)
+    let 整理 = try 整理控制器(目录: 整理目录) { 正文, _ in .init(摘要: 正文, 待办列表: []) }
+    let 键 = 整理控制器.键(1, .摘要)
+    try 整理.保存摘要("首份手写摘要\n\n周五确认", 编号: 1, 稿: 稿)
+    try 整理.保存摘要("无文字稿也能手写", 编号: 2, 稿: nil)
+    try 整理.切换标签("试点", 于: 键)
+    let 重开 = try 整理控制器(目录: 整理目录)
+    #expect(重开.结果列表[1]?.摘要 == "首份手写摘要\n\n周五确认")
+    #expect(重开.结果列表[2]?.摘要 == "无文字稿也能手写")
+    #expect(!重开.已过期(键, 稿))
+
+    try 转录.编辑(编号: 1, 段落: 0, 文字: "新版原话")
+    let 当前稿 = 转录.文字稿列表[1]
+    #expect(录音匣控制器.搜索文字稿(转录.文字稿列表, 关键词: "新版原话")[1]?.开始帧 == 0)
+    #expect(录音匣控制器.搜索文字稿(转录.文字稿列表, 关键词: "旧原话").isEmpty)
+    #expect(整理.已过期(键, 当前稿))
+    await 整理.生成(键, 转录: 转录)
+    #expect(整理.草稿列表[键]?.内容.摘要 == "新版原话")
+    #expect(整理.结果列表[1]?.摘要 == "首份手写摘要\n\n周五确认")
+    整理.保留(键, 稿: 当前稿)
+    #expect(!整理.已过期(键, 当前稿))
+    #expect(整理.结果列表[1]?.摘要 == "首份手写摘要\n\n周五确认")
+    await 整理.生成(键, 转录: 转录)
+    整理.确认(键, 稿: 当前稿)
+    #expect(整理.结果列表[1]?.摘要 == "新版原话")
+    #expect(整理.标签(键) == ["试点"])
+}
+
+@Test @MainActor func 标题候选按录音隔离，取消后可重试，失败保留在原录音() async throws {
+    let 目录 = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: 目录) }
+    var 请求了: [String] = []
+    let 整理 = try 整理控制器(目录: 目录, 请求标题: { 正文 in
+        请求了.append(正文)
+        if 正文 == "失败" { throw 整理错误("模拟失败") }
+        return "建议：\(正文)"
+    }) { _, _ in .init(摘要: nil, 待办列表: []) }
+    func 文字稿(_ 文字: String) -> 转录控制器.文字稿 {
+        .init(采样率: 1, 段落列表: [.init(开始帧: 0, 结束帧: 1, 文字: 文字)])
+    }
+    整理.生成标题(编号: 1, 稿: nil)
+    #expect(整理.标题建议列表.isEmpty)
+    整理.生成标题(编号: 1, 稿: 文字稿("取消"))
+    #expect(整理.标题建议列表[1] == .生成中)
+    整理.取消标题建议(编号: 1)
+    整理.生成标题(编号: 1, 稿: 文字稿("重试"))
+    整理.生成标题(编号: 2, 稿: 文字稿("失败"))
+    let 截止 = ContinuousClock.now + .seconds(2)
+    while 整理.标题建议列表.values.contains(.生成中), ContinuousClock.now < 截止 {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    #expect(整理.标题建议列表[1] == .候选("建议：重试"))
+    #expect(整理.标题建议列表[2] == .失败("模拟失败"))
+    #expect(Set(请求了) == ["重试", "失败"])
+    整理.取消标题建议(编号: 1)
+    #expect(整理.标题建议列表[1] == nil)
+    #expect(整理.标题建议列表[2] == .失败("模拟失败"))
+}

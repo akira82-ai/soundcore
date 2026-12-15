@@ -57,10 +57,11 @@ public final class 本机录音库: 录音库 {
         public let 标记: [TimeInterval]
         public var 开始时间: Date? = nil
         public var 已加星: Bool? = nil
+        fileprivate var 自定义标题: String? = nil
 
         public var 录制时间: Date? { 开始时间 ?? RemoteFile(id: 编号, durationMs: 0).startDate }
 
-        public var 标题: String { "录音 \(编号)" }
+        public var 标题: String { 自定义标题 ?? "录音 \(编号)" }
     }
 
     func 回听文件(编号: UInt32) -> URL {
@@ -91,11 +92,22 @@ public final class 本机录音库: 录音库 {
     public var 列表: [条目] { 索引 }
 
     public func 设置加星(_ 已加星: Bool, 编号: UInt32) throws {
+        try 更新条目(编号) { $0.已加星 = 已加星 }
+    }
+
+    public func 设置标题(_ 标题: String, 编号: UInt32) throws {
+        let 标题 = 标题.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !标题.isEmpty else { throw 录音库错误("请输入录音标题") }
+        try 更新条目(编号) { $0.自定义标题 = 标题 }
+    }
+
+    private func 更新条目(_ 编号: UInt32, _ 修改: (inout 条目) -> Void) throws {
         guard let 位置 = 索引.firstIndex(where: { $0.编号 == 编号 }) else {
             throw 录音库错误("找不到录音 \(编号)")
         }
         var 新索引 = 索引
-        新索引[位置].已加星 = 已加星
+        修改(&新索引[位置])
+        guard 新索引[位置] != 索引[位置] else { return }
         try 存索引(新索引)
         索引 = 新索引
     }
@@ -106,7 +118,8 @@ public final class 本机录音库: 录音库 {
         try await Task.detached(priority: .utility) { try Self.写(录音, 到: 目录) }.value
         let 旧条目 = 找条目(录音.编号)
         let 新条目 = 条目(编号: 录音.编号, 时长: 录音.时长, 标记: 录音.标记,
-                      开始时间: 录音.开始时间 ?? 旧条目?.开始时间, 已加星: 旧条目?.已加星)
+                      开始时间: 录音.开始时间 ?? 旧条目?.开始时间, 已加星: 旧条目?.已加星,
+                      自定义标题: 旧条目?.自定义标题)
         var 新索引 = 索引
         if let 位置 = 新索引.firstIndex(where: { $0.编号 == 录音.编号 }) { 新索引[位置] = 新条目 }
         else { 新索引.append(新条目) }

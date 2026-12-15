@@ -40,6 +40,11 @@ private func 用完就删(_ 目录: URL) {
     try #expect(AVAudioFile(forReading: wav).fileFormat.sampleRate == 16_000)
 
     try 库.设置加星(true, 编号: 编号)
+    let 录音匣 = 录音匣控制器(录音库: 库)
+    try 录音匣.保存标题("  客户访谈   迁移试点  ", 编号: 编号)
+    #expect(录音匣.分组(搜索: "迁移试点", 仅加星: false).first?.录音.first?.标题 == "客户访谈 迁移试点")
+    #expect(录音匣.分组(搜索: String(编号), 仅加星: false).isEmpty)
+    #expect(throws: 录音库错误.self) { try 录音匣.保存标题("  ", 编号: 编号) }
 
     // 重新打开，索引还在
     let 再开 = try 本机录音库(目录: 目录)
@@ -47,6 +52,7 @@ private func 用完就删(_ 目录: URL) {
     #expect(再开.找条目(编号)?.标记 == [0.02])
     #expect(再开.列表.first?.录制时间 == 开始)
     #expect(再开.列表.first?.已加星 == true)
+    #expect(再开.列表.first?.标题 == "客户访谈 迁移试点")
 
     // 同一条再收一次是覆盖，不是多一条
     try await 库.收下(下载好的录音(编号: 编号, 开始时间: 开始, 时长: 0.04, 标记: [], 音频: 真包.取(2).reduce(Data(), +)))
@@ -54,6 +60,7 @@ private func 用完就删(_ 目录: URL) {
     #expect(库.已下载的录音() == [编号: 0.04])
     #expect(库.找条目(编号)?.标记 == [])
     #expect(库.列表.first?.已加星 == true)
+    #expect(库.列表.first?.标题 == "客户访谈 迁移试点")
     try #expect(Data(contentsOf: ogg) == OggOpus.mux(packets: 真包.取(2)))
 }
 

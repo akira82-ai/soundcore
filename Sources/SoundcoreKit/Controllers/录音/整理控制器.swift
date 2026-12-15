@@ -39,20 +39,29 @@ public final class 整理控制器 {
         }
     }
 
+    public enum 标题建议: Equatable {
+        case 生成中, 候选(String), 失败(String)
+    }
+
     public private(set) var 结果列表: [UInt32: 结果] = [:]
     public private(set) var 草稿列表: [键: 草稿] = [:]
     public private(set) var 处理中: Set<键> = []
     public private(set) var 错误: [键: String] = [:]
+    public private(set) var 标题建议列表: [UInt32: 标题建议] = [:]
+    @ObservationIgnored private var 标题任务: [UInt32: Task<Void, Never>] = [:]
     private let 目录: URL
     private let 请求: (String, 类型) async throws -> 整理服务.产出
+    private let 请求标题: (String) async throws -> String
 
     public convenience init(目录: URL) throws {
         try self.init(目录: 目录, 请求: 整理服务.生成)
     }
 
-    init(目录: URL, 请求: @escaping (String, 类型) async throws -> 整理服务.产出) throws {
+    init(目录: URL, 请求标题: @escaping (String) async throws -> String = 整理服务.推荐标题,
+         请求: @escaping (String, 类型) async throws -> 整理服务.产出) throws {
         self.目录 = 目录
         self.请求 = 请求
+        self.请求标题 = 请求标题
         try FileManager.default.createDirectory(at: 目录, withIntermediateDirectories: true)
         for 文件 in try FileManager.default.contentsOfDirectory(at: 目录, includingPropertiesForKeys: nil)
         where 文件.pathExtension == "json" {
@@ -82,7 +91,6 @@ public final class 整理控制器 {
     public func 生成(_ 键: 键, 转录: 转录控制器) async {
         guard let 稿 = 转录.文字稿列表[键.编号], 稿.有文字, 处理中.insert(键).inserted else { return }
         let 版本 = 来源(稿)
-        let 直接保存 = !已有(键) || 已过期(键, 稿)
         错误[键] = nil
         defer { 处理中.remove(键) }
 
@@ -104,11 +112,44 @@ public final class 整理控制器 {
                 }
                 更新.待办来源 = 版本
             }
-            if 直接保存 { try 保存(更新, 编号: 键.编号) }
+            if !已有(键) || (键.类型 == .待办 && 已过期(键, 当前稿)) {
+                try 保存(更新, 编号: 键.编号)
+            }
             else { 草稿列表[键] = 草稿(来源: 版本, 内容: 更新) }
         } catch {
             错误[键] = error.localizedDescription
         }
+    }
+
+    public func 保存摘要(_ 正文: String, 编号: UInt32, 稿: 转录控制器.文字稿?) throws {
+        let 正文 = 正文.trimmingCharacters(in: .whitespacesAndNewlines)
+        var 当前 = 结果列表[编号] ?? 结果()
+        guard (当前.摘要 ?? "") != 正文 else { return }
+        当前.摘要 = 正文
+        当前.摘要来源 = 稿.flatMap { $0.有文字 ? 来源($0) : nil }
+        try 保存(当前, 编号: 编号)
+    }
+
+    public func 生成标题(编号: UInt32, 稿: 转录控制器.文字稿?) {
+        guard let 稿, 稿.有文字, 标题任务[编号] == nil else { return }
+        标题建议列表[编号] = .生成中
+        标题任务[编号] = Task {
+            defer { if !Task.isCancelled { 标题任务[编号] = nil } }
+            do {
+                try Task.checkCancellation()
+                let 正文 = 稿.段落列表.compactMap(\.文字).joined(separator: "\n")
+                let 候选 = try await 请求标题(正文)
+                try Task.checkCancellation()
+                标题建议列表[编号] = .候选(候选)
+            } catch {
+                if !Task.isCancelled { 标题建议列表[编号] = .失败(error.localizedDescription) }
+            }
+        }
+    }
+
+    public func 取消标题建议(编号: UInt32) {
+        标题任务.removeValue(forKey: 编号)?.cancel()
+        标题建议列表[编号] = nil
     }
 
     public func 确认(_ 键: 键, 稿: 转录控制器.文字稿?, 选中: Set<UUID>? = nil) {
@@ -139,7 +180,16 @@ public final class 整理控制器 {
         } catch { 错误[键] = error.localizedDescription }
     }
 
-    public func 保留(_ 键: 键) { 草稿列表[键] = nil }
+    public func 保留(_ 键: 键, 稿: 转录控制器.文字稿? = nil) {
+        if 键.类型 == .摘要, let 稿, let 草稿 = 草稿列表[键],
+           草稿.来源 == 来源(稿), var 当前 = 结果列表[键.编号], 当前.摘要 != nil {
+            当前.摘要来源 = 草稿.来源
+            do { try 保存(当前, 编号: 键.编号) }
+            catch { 错误[键] = error.localizedDescription; return }
+        }
+        草稿列表[键] = nil
+        错误[键] = nil
+    }
 
     public func 切换待办(_ 编号: UInt32, _ id: UUID) {
         let 键 = 键(编号, .待办)

@@ -66,15 +66,19 @@ struct 录音匣: View {
             }
         }
         let 当前结果 = 选中结果 ?? (搜索.isEmpty ? 标签结果?.first : nil)
-        let 条目 = 当前标签 == nil ? (刚完成 ?? 当前录音(列表))
+        let 已完成条目 = 刚完成.flatMap { 完成 in 控制器.所有录音.first { $0.编号 == 完成.编号 } }
+        let 条目 = 当前标签 == nil ? (已完成条目 ?? 当前录音(列表))
             : 控制器.所有录音.first { $0.编号 == 当前结果?.编号 }
 
         GeometryReader { 几何 in
             let 窄窗 = 几何.size.width <= 820
+            let 左栏宽度: CGFloat = 窄窗 ? 117 : 174
+            let 列表宽度: CGFloat = 窄窗 ? 215 : 290
+            let 边距 = min(36, max(15, 几何.size.width * 0.03))
             VStack(spacing: 0) {
                 顶栏(窄窗: 窄窗)
                 HStack(spacing: 0) {
-                    左栏(窄窗: 窄窗).frame(width: (窄窗 ? 117 : 174) - 1)
+                    左栏(窄窗: 窄窗).frame(width: 左栏宽度 - 1)
                     竖线
                     VStack(spacing: 0) {
                         栏头 {
@@ -112,9 +116,10 @@ struct 录音匣: View {
                             }
                         }
                     }
-                    .frame(width: (窄窗 ? 215 : 290) - 1)
+                    .frame(width: 列表宽度 - 1)
                     竖线
-                    详情(条目, 标签页: 当前结果?.类型, 有下一条: !列表.isEmpty, 边距: min(36, max(15, 几何.size.width * 0.03)))
+                    详情(条目, 标签页: 当前结果?.类型, 有下一条: !列表.isEmpty, 边距: 边距,
+                       窄详情: 几何.size.width - 左栏宽度 - 列表宽度 - 2 * 边距 <= 330)
                 }
             }
         }
@@ -355,7 +360,7 @@ struct 录音匣: View {
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 9) {
-                    Text(录音.标题).font(字体(14, .semibold)).lineLimit(1)
+                    Text(高亮(录音.标题, 搜索: 搜索)).font(字体(14, .semibold)).lineLimit(1)
                     Spacer(minLength: 0)
                     if let 时间 = 录音.录制时间 {
                         Text(时间.formatted(.dateTime.hour().minute()))
@@ -486,7 +491,8 @@ struct 录音匣: View {
         清空结果()
     }
 
-    private func 详情(_ 条目: 本机录音库.条目?, 标签页: 整理控制器.类型?, 有下一条: Bool, 边距: CGFloat) -> some View {
+    private func 详情(_ 条目: 本机录音库.条目?, 标签页: 整理控制器.类型?, 有下一条: Bool,
+                    边距: CGFloat, 窄详情: Bool) -> some View {
         VStack(spacing: 0) {
             栏头(高度: 55) {
                 if let 条目 {
@@ -515,6 +521,8 @@ struct 录音匣: View {
                 VStack(alignment: .leading, spacing: 8) {
                     录音回听(
                         标题: 条目.标题,
+                        保存标题: { try 控制器.保存标题($0, 编号: 条目.编号) },
+                        窄详情: 窄详情,
                         录制信息: "\(条目.录制时间?.formatted() ?? "日期未知") · 时长：\(时长(条目))",
                         文件: 控制器.回听文件(编号: 条目.编号),
                         标记: 条目.标记,
