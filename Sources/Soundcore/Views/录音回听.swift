@@ -29,10 +29,12 @@ struct 录音回听: View {
     let 命中帧: Int64?
     let 搜索定位序号: Int?
     @State private var 显示转录设置 = false
+    @State private var 当前段落帧: Int64?
     @State private var 编辑索引: Int?
     @State private var 编辑文字 = ""
     @State private var 所选变更: Set<UUID> = []
     @State private var 编辑错误: String?
+    @FocusState private var 聚焦段落: Int?
 
     @State private var 回听 = 回听控制器()
     @State private var 当前页签: 页签 = .文字稿
@@ -99,26 +101,38 @@ struct 录音回听: View {
         .onChange(of: 标签定位) { 定位标签页() }
         .onChange(of: 当前页签) { 所选变更.removeAll() }
         .onChange(of: 搜索定位序号) { 定位命中() }
-        .sheet(isPresented: Binding(get: { 编辑索引 != nil }, set: { if !$0 { 编辑索引 = nil } })) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("编辑文字稿").font(.headline)
-                TextEditor(text: $编辑文字).frame(minHeight: 100)
-                if let 编辑错误 { 异常提示(编辑错误) }
-                HStack {
-                    Spacer()
-                    Button("取消") { 编辑索引 = nil }.keyboardShortcut(.cancelAction)
-                    Button("保存") {
-                        guard let 编辑索引 else { return }
-                        do {
-                            try 转录.编辑(编号: 编号, 段落: 编辑索引, 文字: 编辑文字)
-                            self.编辑索引 = nil
-                        } catch { 编辑错误 = error.localizedDescription }
-                    }.keyboardShortcut(.defaultAction)
-                }
-            }.padding().frame(width: 400)
+        .onChange(of: 聚焦段落) { _, 新段落 in
+            if 编辑索引 != 新段落, 自动保存正文() { 编辑索引 = nil }
         }
-        .onDisappear { 回听.暂停() }
+        .task(id: 编辑文字) {
+            guard 编辑索引 != nil else { return }
+            do { try await Task.sleep(for: .milliseconds(600)) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            自动保存正文()
+        }
+        .onDisappear {
+            自动保存正文()
+            回听.暂停()
+        }
         .task(id: 回听.正在播放) { await 回听.更新播放进度() }
+    }
+
+    @discardableResult
+    private func 自动保存正文() -> Bool {
+        guard let 编辑索引 else { return true }
+        let 正文 = 编辑文字.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let 段落 = 转录.文字稿列表[编号]?.段落列表
+            if 段落?.indices.contains(编辑索引) != true || 段落?[编辑索引].文字 != 正文 {
+                try 转录.编辑(编号: 编号, 段落: 编辑索引, 文字: 正文)
+            }
+            编辑错误 = nil
+            return true
+        } catch {
+            编辑错误 = error.localizedDescription
+            return false
+        }
     }
 
     private func 定位标签页() {
@@ -220,6 +234,7 @@ struct 录音回听: View {
     }
 
     private func 定位命中() {
+        当前段落帧 = 命中帧
         guard let 命中帧, let 稿 = 转录.文字稿列表[编号] else { return }
         当前页签 = .文字稿
         回听.定位标记(Double(命中帧) / 稿.采样率)
@@ -257,27 +272,98 @@ struct 录音回听: View {
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
 
             if let 稿, 稿.有文字 {
-                ForEach(稿.段落列表.indices, id: \.self) { 索引 in
-                    let 段 = 稿.段落列表[索引]
-                    let 秒 = Double(段.开始帧) / 稿.采样率
-                    HStack {
-                        Button(时间(秒)) { 回听.定位标记(秒) }
-                        Spacer()
-                        Button("编辑") {
-                            编辑错误 = nil
-                            编辑文字 = 段.文字 ?? ""
-                            编辑索引 = 索引
-                        }
-                        .disabled(工作 != nil || 转录.状态列表[编号] == .转录中)
-                    }
-                    .id(段.开始帧)
-                    if let 文字 = 段.文字, !文字.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        Text(高亮(文字, 搜索: 搜索)).textSelection(.enabled)
-                    } else {
-                        Text("本段未识别到文字").font(.footnote).foregroundStyle(次要色)
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(稿.段落列表.indices, id: \.self) { 索引 in
+                        时间轴段落(稿.段落列表[索引], 索引: 索引, 采样率: 稿.采样率,
+                                  可编辑: 工作 == nil && 转录.状态列表[编号] != .转录中)
+                            .id(稿.段落列表[索引].开始帧)
                     }
                 }
             }
+        }
+    }
+
+    private func 时间轴段落(_ 段: 转录控制器.段落, 索引: Int, 采样率: Double, 可编辑: Bool) -> some View {
+        let 秒 = Double(段.开始帧) / 采样率
+        let 已定位 = 当前段落帧 == 段.开始帧
+        return HStack(alignment: .top, spacing: 13) {
+            Button {
+                当前段落帧 = 段.开始帧
+                回听.定位标记(秒)
+            } label: {
+                Text(时间(秒))
+                    .monospacedDigit()
+                    .fixedSize()
+                    .padding(.vertical, 3)
+            }
+            .buttonStyle(.plain)
+            .font(.caption)
+            .foregroundStyle(Color.accentColor)
+            .accessibilityLabel("定位到 \(时间(秒))")
+            .padding(.top, 8)
+            .frame(width: 68, alignment: .trailing)
+            .padding(.trailing, 11)
+
+            VStack(alignment: .leading, spacing: 5) {
+                if 可编辑 {
+                    let 高亮正文 = 聚焦段落 != 索引 && !搜索.isEmpty &&
+                        段.文字?.range(of: 搜索, options: .caseInsensitive) != nil
+                    TextField("段落正文", text: Binding(
+                        get: { 编辑索引 == 索引 ? 编辑文字 : 段.文字 ?? "" },
+                        set: { 新文字 in
+                            if 编辑索引 != 索引 {
+                                guard 自动保存正文() else {
+                                    聚焦段落 = 编辑索引
+                                    return
+                                }
+                                编辑索引 = 索引
+                            }
+                            编辑文字 = 新文字
+                        }
+                    ), prompt: Text("本段未识别到文字"), axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .focused($聚焦段落, equals: 索引)
+                    .foregroundStyle(高亮正文 ? Color.clear : Color.primary)
+                    .overlay(alignment: .topLeading) {
+                        if 高亮正文 { 段落正文(段.文字).allowsHitTesting(false).accessibilityHidden(true) }
+                    }
+                    if 编辑索引 == 索引, let 编辑错误 {
+                        Text("自动保存失败 · \(编辑错误)")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                } else {
+                    段落正文(段.文字).textSelection(.enabled)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 9)
+            .padding(.trailing, 8)
+        }
+        .background(alignment: .leading) {
+            Rectangle()
+                .fill(边线色)
+                .frame(width: 1)
+                .padding(.leading, 79)
+        }
+        .overlay(alignment: .topLeading) {
+            Circle()
+                .fill(已定位 ? Color.accentColor : 边线色)
+                .frame(width: 7, height: 7)
+                .offset(x: 76, y: 13)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
+        .background(Color.accentColor.opacity(已定位 ? 0.10 : 0), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    @ViewBuilder
+    private func 段落正文(_ 文字: String?) -> some View {
+        if let 文字, !文字.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Text(高亮(文字, 搜索: 搜索))
+        } else {
+            Text("本段未识别到文字").font(.footnote).foregroundStyle(次要色)
         }
     }
 
