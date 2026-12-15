@@ -512,38 +512,27 @@ struct 录音匣: View {
             }
             if let 条目 {
                 let 定位 = 详情命中.flatMap { $0.编号 == 条目.编号 ? $0 : nil }
-                ScrollViewReader { 滚动 in
-                    ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(条目.标题).font(字体(27, .bold)).tracking(-0.945)
-                        Text("\(条目.录制时间?.formatted() ?? "日期未知") · 时长：\(时长(条目))")
-                            .font(字体(12)).foregroundStyle(次要色)
-                        录音回听(
-                            文件: 控制器.回听文件(编号: 条目.编号),
-                            标记: 条目.标记,
-                            次要色: 次要色,
-                            边线色: 边线色,
-                            编号: 条目.编号, 转录: 转录, 整理: 整理, 搜索: 定位?.搜索 ?? "",
-                            初始整理页: 标签页 ?? (当前范围 == .待整理 ? 待整理项(条目.编号).first : nil),
-                            标签页: 标签页, 标签定位: 标签定位, 打开标签: 打开标签,
-                            命中帧: 定位?.帧, 搜索定位序号: 定位?.序号
-                        )
-                        .id(条目.编号)
-                        if 刚完成 != nil && 有下一条 {
-                            Button("处理下一条 →") { 刚完成 = nil; 选中 = nil; 详情命中 = nil }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 边距)
-                    .padding(.vertical, 22)
-                    }
-                    .task(id: 定位) {
-                        guard let 定位 else { return }
-                        await Task.yield()
-                        guard !Task.isCancelled else { return }
-                        滚动.scrollTo(定位.帧, anchor: .center)
+                VStack(alignment: .leading, spacing: 8) {
+                    录音回听(
+                        标题: 条目.标题,
+                        录制信息: "\(条目.录制时间?.formatted() ?? "日期未知") · 时长：\(时长(条目))",
+                        文件: 控制器.回听文件(编号: 条目.编号),
+                        标记: 条目.标记,
+                        次要色: 次要色,
+                        边线色: 边线色,
+                        编号: 条目.编号, 转录: 转录, 整理: 整理, 搜索: 定位?.搜索 ?? "",
+                        初始整理页: 标签页 ?? (当前范围 == .待整理 ? 待整理项(条目.编号).first : nil),
+                        标签页: 标签页, 标签定位: 标签定位, 打开标签: 打开标签,
+                        命中帧: 定位?.帧, 搜索定位序号: 定位?.序号
+                    )
+                    .id(条目.编号)
+                    if 刚完成 != nil && 有下一条 {
+                        Button("处理下一条 →") { 刚完成 = nil; 选中 = nil; 详情命中 = nil }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 边距)
+                .padding(.vertical, 22)
             } else {
                 Text("选择一条录音").foregroundStyle(次要色)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

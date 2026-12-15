@@ -14,6 +14,8 @@ struct 录音回听: View {
         }
     }
 
+    let 标题: String
+    let 录制信息: String
     let 文件: URL
     let 标记: [TimeInterval]
     let 次要色: Color
@@ -43,6 +45,10 @@ struct 录音回听: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(标题).font(.custom("PingFang SC", fixedSize: 27).bold()).tracking(-0.945)
+                Text(录制信息).font(.custom("PingFang SC", fixedSize: 12)).foregroundStyle(次要色)
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 9) {
                     播放按钮
@@ -89,8 +95,21 @@ struct 录音回听: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .bottom) { 边线色.frame(height: 1) }
-            if 当前页签 == .文字稿 { 文字稿内容 }
-            else { 整理内容(当前页签 == .摘要 ? .摘要 : .待办) }
+            ScrollViewReader { 滚动 in
+                ScrollView {
+                    Group {
+                        if 当前页签 == .文字稿 { 文字稿内容 }
+                        else { 整理内容(当前页签 == .摘要 ? .摘要 : .待办) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .task(id: 搜索定位序号) {
+                    guard let 命中帧 else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    滚动.scrollTo(命中帧, anchor: .center)
+                }
+            }
         }
         .onAppear {
             回听.打开(文件)
@@ -287,22 +306,7 @@ struct 录音回听: View {
         let 秒 = Double(段.开始帧) / 采样率
         let 已定位 = 当前段落帧 == 段.开始帧
         return HStack(alignment: .top, spacing: 13) {
-            Button {
-                当前段落帧 = 段.开始帧
-                回听.定位标记(秒)
-            } label: {
-                Text(时间(秒))
-                    .monospacedDigit()
-                    .fixedSize()
-                    .padding(.vertical, 3)
-            }
-            .buttonStyle(.plain)
-            .font(.caption)
-            .foregroundStyle(Color.accentColor)
-            .accessibilityLabel("定位到 \(时间(秒))")
-            .padding(.top, 8)
-            .frame(width: 68, alignment: .trailing)
-            .padding(.trailing, 11)
+            Color.clear.frame(width: 79, height: 32).accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 5) {
                 if 可编辑 {
@@ -346,6 +350,25 @@ struct 录音回听: View {
                 .fill(边线色)
                 .frame(width: 1)
                 .padding(.leading, 79)
+        }
+        .overlay(alignment: .leading) {
+            Button {
+                当前段落帧 = 段.开始帧
+                回听.定位标记(秒)
+            } label: {
+                Text(时间(秒))
+                    .monospacedDigit()
+                    .fixedSize()
+                    .padding(.top, 11)
+                    .padding(.trailing, 11)
+                    .frame(width: 79, alignment: .trailing)
+                    .frame(maxHeight: .infinity, alignment: .topTrailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .font(.caption)
+            .foregroundStyle(Color.accentColor)
+            .accessibilityLabel("定位到 \(时间(秒))")
         }
         .overlay(alignment: .topLeading) {
             Circle()
