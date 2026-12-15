@@ -72,7 +72,7 @@ struct 录音匣: View {
         GeometryReader { 几何 in
             let 窄窗 = 几何.size.width <= 820
             VStack(spacing: 0) {
-                顶栏
+                顶栏(窄窗: 窄窗)
                 HStack(spacing: 0) {
                     左栏(窄窗: 窄窗).frame(width: (窄窗 ? 117 : 174) - 1)
                     竖线
@@ -139,11 +139,20 @@ struct 录音匣: View {
         整理.待整理(编号, 转录.文字稿列表[编号])
     }
 
-    private var 顶栏: some View {
+    private func 顶栏(窄窗: Bool) -> some View {
         HStack(spacing: 9) {
-            Text("Soundcore")
-                .font(.system(size: 20, weight: .bold))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Soundcore")
+                    .font(.system(size: 20, weight: .bold))
+                if let 版本号 = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                    Text(verbatim: "v\(版本号)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(次要色)
+                        .accessibilityLabel("版本 \(版本号)")
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
                 Text("⌕").accessibilityHidden(true)
                 录音搜索框(输入: Binding(get: { 搜索输入 }, set: { 输入 in 更新搜索输入(输入) })) { 提交搜索() }
@@ -158,7 +167,7 @@ struct 录音匣: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(width: 365, height: 38)
+            .frame(width: 窄窗 ? 320 : 365, height: 38)
             .background(Color(red: 237 / 255, green: 242 / 255, blue: 249 / 255),
                         in: RoundedRectangle(cornerRadius: 8))
             .overlay {
