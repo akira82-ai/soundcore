@@ -19,7 +19,14 @@ struct 录音匣: View {
     @State private var 标签定位 = 0
     @State private var 选中结果: 整理控制器.键?
     @State private var 展开 = true
+    @State private var 搜索输入 = ""
     @State private var 搜索 = ""
+    @State private var 正在搜索 = false
+    @State private var 查询任务: Task<Void, Never>?
+    @State private var 等待任务: Task<Void, Never>?
+    @State private var 段落命中: [UInt32: 转录控制器.段落] = [:]
+    @State private var 详情命中: 搜索定位?
+    @State private var 定位序号 = 0
     @State private var 选中: UInt32?
     @State private var 收起日期: Set<Date?> = []
     @State private var 错误: String?
@@ -27,6 +34,8 @@ struct 录音匣: View {
     private struct 搜索定位: Equatable {
         let 编号: UInt32
         let 搜索: String
+        let 帧: Int64
+        let 序号: Int
     }
 
     private let 正文色 = Color(red: 32 / 255, green: 39 / 255, blue: 53 / 255)
@@ -56,9 +65,9 @@ struct 录音匣: View {
                 }
             }
         }
-        let 当前结果 = 标签结果?.first { $0 == 选中结果 } ?? 标签结果?.first
-        let 条目 = 当前标签 == nil ? (刚完成 ?? 列表.first { $0.id == 选中 } ?? 列表.first)
-            : 列表.first { $0.编号 == 当前结果?.编号 }
+        let 当前结果 = 选中结果 ?? (搜索.isEmpty ? 标签结果?.first : nil)
+        let 条目 = 当前标签 == nil ? (刚完成 ?? 当前录音(列表))
+            : 控制器.所有录音.first { $0.编号 == 当前结果?.编号 }
 
         GeometryReader { 几何 in
             let 窄窗 = 几何.size.width <= 820
@@ -98,7 +107,7 @@ struct 录音匣: View {
                         }
                         .overlay {
                             if (标签结果?.count ?? 列表.count) == 0 {
-                                Text(当前标签 != nil ? "没有匹配的内容" : 当前范围 == .待整理 ? "没有待整理的录音" : "没有录音")
+                                Text(当前标签 != nil ? "没有匹配的内容" : !搜索.isEmpty ? "没有匹配的录音或文字稿" : 当前范围 == .待整理 ? "没有待整理的录音" : "没有录音")
                                     .foregroundStyle(次要色)
                             }
                         }
@@ -110,11 +119,15 @@ struct 录音匣: View {
             }
         }
         .onChange(of: 列表.map(\.编号)) { 旧列表, 新列表 in
-            guard 当前范围 == .未转录 || 当前范围 == .待整理, 刚完成 == nil,
+            guard 搜索.isEmpty, (当前范围 == .未转录 || 当前范围 == .待整理), 刚完成 == nil,
                   let 编号 = 选中 ?? 旧列表.first,
                   !新列表.contains(编号), 转录.文字稿列表[编号] != nil else { return }
             刚完成 = 控制器.所有录音.first { $0.编号 == 编号 }
         }
+        .onChange(of: 转录.文字稿列表) {
+            if !搜索.isEmpty, 查询任务 == nil { 查询(搜索, 更新关键词: false) }
+        }
+        .onDisappear { 停止搜索() }
         .background(.white)
         .foregroundStyle(正文色)
         .font(字体(14))
@@ -133,11 +146,13 @@ struct 录音匣: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 6) {
                 Text("⌕").accessibilityHidden(true)
-                TextField("搜索录音标题或文字稿", text: $搜索)
-                    .onChange(of: 搜索) { 刚完成 = nil }
-                    .textFieldStyle(.plain)
-                if !搜索.isEmpty {
-                    Button { 搜索 = "" } label: { Image(systemName: "xmark.circle.fill") }
+                录音搜索框(输入: Binding(get: { 搜索输入 }, set: { 输入 in 更新搜索输入(输入) })) { 提交搜索() }
+                if 正在搜索 {
+                    ProgressView().controlSize(.small)
+                        .accessibilityLabel("正在搜索")
+                }
+                if !搜索输入.isEmpty {
+                    Button { 更新搜索输入("") } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain)
                         .accessibilityLabel("清空搜索")
                 }
@@ -198,7 +213,11 @@ struct 录音匣: View {
     private func 范围按钮(_ 范围: 范围, 图标: String, 缩进: CGFloat = 10, 窄窗: Bool = false) -> some View {
         Button {
             if 范围 == .全部 && 当前范围 == .全部 && 当前标签 == nil { 展开.toggle() }
-            else { 当前标签 = nil; 当前范围 = 范围; 刚完成 = nil; 搜索 = "" }
+            else {
+                当前标签 = nil
+                当前范围 = 范围
+                重置范围搜索()
+            }
         } label: {
             HStack(spacing: 窄窗 ? 3 : 8) {
                 Text(图标).accessibilityHidden(true)
@@ -236,8 +255,7 @@ struct 录音匣: View {
         当前标签 = 标签
         标签筛选 = nil
         选中结果 = nil
-        刚完成 = nil
-        搜索 = ""
+        重置范围搜索()
     }
 
     private var 标签筛选栏: some View {
@@ -252,7 +270,7 @@ struct 录音匣: View {
     }
 
     private func 标签筛选按钮(_ 类型: 整理控制器.类型?, 标题: String) -> some View {
-        Button { 标签筛选 = 类型 } label: {
+        Button { 标签筛选 = 类型; 选中结果 = nil; 重置范围搜索() } label: {
             Text(标题).padding(.horizontal, 7).padding(.vertical, 3)
         }
         .buttonStyle(.plain)
@@ -274,7 +292,7 @@ struct 录音匣: View {
         return Button { 选中结果 = 键; 标签定位 += 1 } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text(录音.标题).font(字体(14, .semibold)).lineLimit(1)
+                    Text(高亮(录音.标题, 搜索: 搜索)).font(字体(14, .semibold)).lineLimit(1)
                     Spacer(minLength: 0)
                     if let 时间 = 录音.录制时间 {
                         Text(时间.formatted(.dateTime.month().day().hour().minute()))
@@ -318,7 +336,14 @@ struct 录音匣: View {
     }
 
     private func 录音行(_ 录音: 本机录音库.条目, 已选: Bool) -> some View {
-        Button { 刚完成 = nil; 选中 = 录音.id } label: {
+        Button {
+            刚完成 = nil
+            选中 = 录音.id
+            定位序号 += 1
+            详情命中 = 命中(录音).map {
+                搜索定位(编号: 录音.id, 搜索: 搜索, 帧: $0.开始帧, 序号: 定位序号)
+            }
+        } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 9) {
                     Text(录音.标题).font(字体(14, .semibold)).lineLimit(1)
@@ -355,9 +380,101 @@ struct 录音匣: View {
     }
 
     private func 命中(_ 录音: 本机录音库.条目) -> 转录控制器.段落? {
-        let 词 = 搜索.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !词.isEmpty else { return nil }
-        return 转录.文字稿列表[录音.编号]?.段落列表.first { $0.文字?.localizedStandardContains(词) == true }
+        段落命中[录音.编号]
+    }
+
+    private func 当前录音(_ 列表: [本机录音库.条目]) -> 本机录音库.条目? {
+        控制器.所有录音.first { $0.编号 == 选中 } ?? (搜索.isEmpty ? 列表.first : nil)
+    }
+
+    private func 保留当前详情() {
+        if 当前标签 != nil {
+            if 选中结果 == nil {
+                let 标签 = 当前标签
+                let 筛选 = 标签筛选
+                选中结果 = 控制器.分组(搜索: "", 仅加星: false).flatMap(\.录音).lazy.compactMap { 录音 in
+                    整理控制器.类型.allCases.first { 类型 in
+                        (筛选 == nil || 筛选 == 类型) && 整理.标签(.init(录音.编号, 类型)).contains { $0 == 标签 }
+                    }.map { 整理控制器.键(录音.编号, $0) }
+                }.first
+            }
+        } else if 选中 == nil {
+            选中 = (刚完成 ?? 控制器.分组(搜索: "", 仅加星: 当前范围 == .加星, 包含: {
+                switch 当前范围 {
+                case .未转录: 转录.文字稿列表[$0.编号] == nil
+                case .待整理: !待整理项($0.编号).isEmpty
+                default: true
+                }
+            }).first?.录音.first)?.编号
+        }
+    }
+
+    private func 更新搜索输入(_ 输入: String) {
+        guard 输入 != 搜索输入 else { return }
+        搜索输入 = 输入
+        停止搜索()
+        if 输入.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            清空结果()
+        }
+    }
+
+    private func 提交搜索() {
+        let 关键词 = 搜索输入.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !关键词.isEmpty else { return }
+        保留当前详情()
+        查询(关键词, 更新关键词: true)
+    }
+
+    private func 查询(_ 关键词: String, 更新关键词: Bool) {
+        停止搜索()
+        if 更新关键词 {
+            等待任务 = Task {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                正在搜索 = true
+            }
+        }
+        let 文字稿 = 转录.文字稿列表
+        查询任务 = Task {
+            let 工作 = Task.detached(priority: .userInitiated) {
+                录音匣控制器.搜索文字稿(文字稿, 关键词: 关键词)
+            }
+            let 结果 = await withTaskCancellationHandler {
+                await 工作.value
+            } onCancel: {
+                工作.cancel()
+            }
+            guard !Task.isCancelled else { return }
+            if 文字稿 != 转录.文字稿列表 {
+                查询(关键词, 更新关键词: 更新关键词)
+                return
+            }
+            搜索 = 关键词
+            段落命中 = 结果
+            停止搜索()
+        }
+    }
+
+    private func 停止搜索() {
+        查询任务?.cancel()
+        查询任务 = nil
+        等待任务?.cancel()
+        等待任务 = nil
+        正在搜索 = false
+    }
+
+    private func 清空结果() {
+        停止搜索()
+        搜索 = ""
+        段落命中 = [:]
+    }
+
+    private func 重置范围搜索() {
+        刚完成 = nil
+        选中 = nil
+        详情命中 = nil
+        搜索输入 = ""
+        清空结果()
     }
 
     private func 详情(_ 条目: 本机录音库.条目?, 标签页: 整理控制器.类型?, 有下一条: Bool, 边距: CGFloat) -> some View {
@@ -385,6 +502,7 @@ struct 录音匣: View {
                 .padding(.horizontal, 边距)
             }
             if let 条目 {
+                let 定位 = 详情命中.flatMap { $0.编号 == 条目.编号 ? $0 : nil }
                 ScrollViewReader { 滚动 in
                     ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
@@ -396,25 +514,25 @@ struct 录音匣: View {
                             标记: 条目.标记,
                             次要色: 次要色,
                             边线色: 边线色,
-                            编号: 条目.编号, 转录: 转录, 整理: 整理, 搜索: 搜索,
+                            编号: 条目.编号, 转录: 转录, 整理: 整理, 搜索: 定位?.搜索 ?? "",
                             初始整理页: 标签页 ?? (当前范围 == .待整理 ? 待整理项(条目.编号).first : nil),
                             标签页: 标签页, 标签定位: 标签定位, 打开标签: 打开标签,
-                            命中帧: 当前标签 == nil ? 命中(条目)?.开始帧 : nil
+                            命中帧: 定位?.帧, 搜索定位序号: 定位?.序号
                         )
                         .id(条目.编号)
                         if 刚完成 != nil && 有下一条 {
-                            Button("处理下一条 →") { 刚完成 = nil; 选中 = nil }
+                            Button("处理下一条 →") { 刚完成 = nil; 选中 = nil; 详情命中 = nil }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 边距)
                     .padding(.vertical, 22)
                     }
-                    .task(id: 搜索定位(编号: 条目.编号, 搜索: 搜索)) {
-                        guard 当前标签 == nil, let 命中帧 = 命中(条目)?.开始帧 else { return }
+                    .task(id: 定位) {
+                        guard let 定位 else { return }
                         await Task.yield()
                         guard !Task.isCancelled else { return }
-                        滚动.scrollTo(命中帧, anchor: .center)
+                        滚动.scrollTo(定位.帧, anchor: .center)
                     }
                 }
             } else {

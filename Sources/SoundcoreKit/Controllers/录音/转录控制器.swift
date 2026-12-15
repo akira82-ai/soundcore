@@ -4,13 +4,13 @@ import Observation
 
 @MainActor @Observable
 public final class 转录控制器 {
-    public struct 段落: Codable, Sendable {
+    public struct 段落: Codable, Sendable, Equatable {
         public let 开始帧: Int64
         public let 结束帧: Int64
         public var 文字: String?
     }
 
-    public struct 文字稿: Codable, Sendable {
+    public struct 文字稿: Codable, Sendable, Equatable {
         public let 采样率: Double
         public var 段落列表: [段落]
         public var 有文字: Bool {

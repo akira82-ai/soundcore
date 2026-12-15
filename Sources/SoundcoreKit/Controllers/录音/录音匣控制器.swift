@@ -28,6 +28,18 @@ public final class 录音匣控制器 {
             .map { ($0, 分组[$0, default: []]) }
     }
 
+    public nonisolated static func 搜索文字稿(
+        _ 文字稿: [UInt32: 转录控制器.文字稿], 关键词: String
+    ) -> [UInt32: 转录控制器.段落] {
+        guard !关键词.isEmpty else { return [:] }
+        var 结果: [UInt32: 转录控制器.段落] = [:]
+        for (编号, 稿) in 文字稿 {
+            guard !Task.isCancelled else { break }
+            结果[编号] = 稿.段落列表.first { $0.文字?.localizedStandardContains(关键词) == true }
+        }
+        return 结果
+    }
+
     public func 回听文件(编号: UInt32) -> URL {
         录音库.回听文件(编号: 编号)
     }

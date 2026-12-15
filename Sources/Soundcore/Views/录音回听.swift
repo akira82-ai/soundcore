@@ -27,6 +27,7 @@ struct 录音回听: View {
     let 标签定位: Int
     let 打开标签: (String) -> Void
     let 命中帧: Int64?
+    let 搜索定位序号: Int?
     @State private var 显示转录设置 = false
     @State private var 编辑索引: Int?
     @State private var 编辑文字 = ""
@@ -97,8 +98,7 @@ struct 录音回听: View {
         .onChange(of: 标签页) { 定位标签页() }
         .onChange(of: 标签定位) { 定位标签页() }
         .onChange(of: 当前页签) { 所选变更.removeAll() }
-        .onChange(of: 命中帧) { 定位命中() }
-        .onChange(of: 搜索) { 定位命中() }
+        .onChange(of: 搜索定位序号) { 定位命中() }
         .sheet(isPresented: Binding(get: { 编辑索引 != nil }, set: { if !$0 { 编辑索引 = nil } })) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("编辑文字稿").font(.headline)
@@ -414,7 +414,7 @@ struct 录音回听: View {
 func 高亮(_ 正文: String, 搜索: String) -> AttributedString {
     var 结果 = AttributedString(正文)
     let 词 = 搜索.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !词.isEmpty, let 命中 = 正文.range(of: 词, options: [.caseInsensitive, .diacriticInsensitive]),
+    if !词.isEmpty, let 命中 = 正文.localizedStandardRange(of: 词),
        let 开始 = AttributedString.Index(命中.lowerBound, within: 结果),
        let 结束 = AttributedString.Index(命中.upperBound, within: 结果) {
         结果[开始..<结束].backgroundColor = .yellow.opacity(0.38)
