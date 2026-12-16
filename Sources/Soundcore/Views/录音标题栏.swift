@@ -11,6 +11,7 @@ struct 录音标题栏: View {
     let 保存: (String) throws -> Void
     @State private var 草稿: String?
     @State private var 保存错误: String?
+    @State private var 退出编辑序号 = 0
 
     private var 标题输入: Binding<String> {
         Binding(get: { 草稿 ?? 标题 }, set: { 草稿 = $0; 保存错误 = nil })
@@ -39,7 +40,9 @@ struct 录音标题栏: View {
                     }
                     HStack {
                         if case let .候选(标题) = 状态 {
-                            Button("使用此标题") { 提交(标题) }
+                            Button("使用此标题") {
+                                if 提交(标题) { 整理.取消标题建议(编号: 编号) }
+                            }
                         }
                         if case .失败 = 状态 {
                             Button("重试") { 整理.生成标题(编号: 编号, 稿: 稿) }
@@ -54,17 +57,27 @@ struct 录音标题栏: View {
     }
 
     private var 输入框: some View {
-        录音标题输入框(输入: 标题输入, 提交: { 提交(标题输入.wrappedValue) }, 恢复: {
-            草稿 = nil
-            保存错误 = nil
-            return 标题
-        })
+        let 序号 = 退出编辑序号
+        return 录音标题输入框(输入: 标题输入, 退出编辑序号: 序号, 提交: { 文字, 离开 in
+            // 同一个点击可能既触发失焦，又触发保存按钮。已提交的草稿无需再保存。
+            guard 序号 == 退出编辑序号 else { return }
+            提交(文字, 离开: 离开)
+        }, 恢复: 恢复标题)
+    }
+
+    private func 恢复标题() -> String {
+        草稿 = nil
+        保存错误 = nil
+        return 标题
     }
 
     private var 操作: some View {
         HStack(spacing: 6) {
-            if let 草稿, 规范化(草稿) != 标题 {
-                Button { 提交(草稿) } label: {
+            let 显示勾选 = 草稿.map { 规范化($0) != 标题 } ?? false
+            if 显示勾选 || 稿?.有文字 == true {
+                Button {
+                    if let 草稿 { 提交(草稿) }
+                } label: {
                     Image(systemName: "checkmark")
                         .font(.system(size: 14, weight: .semibold))
                         .frame(width: 30, height: 30)
@@ -75,6 +88,10 @@ struct 录音标题栏: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("保存标题")
                 .help("保存标题（回车）")
+                .opacity(显示勾选 ? 1 : 0)
+                .disabled(!显示勾选)
+                .allowsHitTesting(显示勾选)
+                .accessibilityHidden(!显示勾选)
             }
             if 稿?.有文字 == true {
                 Button("AI 生成", systemImage: "sparkle") { 整理.生成标题(编号: 编号, 稿: 稿) }
@@ -86,15 +103,19 @@ struct 录音标题栏: View {
         }
     }
 
-    private func 提交(_ 文字: String) {
+    @discardableResult
+    private func 提交(_ 文字: String, 离开: Bool = false) -> Bool {
         let 新标题 = 规范化(文字)
-        guard 新标题 != 标题 else { 草稿 = nil; return }
         do {
-            try 保存(新标题)
-            草稿 = nil
-            保存错误 = nil
-            整理.取消标题建议(编号: 编号)
-        } catch { 保存错误 = String(describing: error) }
+            if 新标题 != 标题 && !(离开 && 新标题.isEmpty) { try 保存(新标题) }
+            _ = 恢复标题()
+            if !离开 { 退出编辑序号 += 1 }
+            return true
+        } catch {
+            草稿 = 文字
+            保存错误 = String(describing: error)
+            return false
+        }
     }
 
     private func 规范化(_ 文字: String) -> String {
@@ -104,7 +125,8 @@ struct 录音标题栏: View {
 
 private struct 录音标题输入框: NSViewRepresentable {
     @Binding var 输入: String
-    let 提交: () -> Void
+    let 退出编辑序号: Int
+    let 提交: (String, Bool) -> Void
     let 恢复: () -> String
 
     func makeNSView(context: Context) -> NSTextField {
@@ -120,12 +142,22 @@ private struct 录音标题输入框: NSViewRepresentable {
         输入框.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         输入框.delegate = context.coordinator
         输入框.stringValue = 输入
+        context.coordinator.监听标题外点击(输入框)
         return 输入框
     }
 
     func updateNSView(_ 输入框: NSTextField, context: Context) {
-        context.coordinator.视图 = self
+        let 协调 = context.coordinator
+        let 退出编辑 = 协调.视图.退出编辑序号 != 退出编辑序号
+        协调.视图 = self
         let 编辑器 = 输入框.currentEditor() as? NSTextView
+        if 退出编辑, let 编辑器 {
+            // 等本轮视图更新结束，再结束 AppKit 的编辑会话。
+            DispatchQueue.main.async { [weak 输入框, weak 编辑器] in
+                guard let 输入框, let 编辑器, 输入框.currentEditor() === 编辑器 else { return }
+                协调.退出编辑(输入框)
+            }
+        }
         guard 编辑器?.hasMarkedText() != true, 输入框.stringValue != 输入 else { return }
         输入框.stringValue = 输入
         if let 编辑器, 编辑器.string != 输入 { 编辑器.string = 输入 }
@@ -146,10 +178,24 @@ private struct 录音标题输入框: NSViewRepresentable {
 
     func makeCoordinator() -> 协调器 { 协调器(self) }
 
+    static func dismantleNSView(_ 输入框: NSTextField, coordinator: 协调器) {
+        if let 监听 = coordinator.鼠标监听 { NSEvent.removeMonitor(监听) }
+        // 切换录音时，详情可能先被 SwiftUI 移除。
+        if let 编辑器 = 输入框.currentEditor() { coordinator.离开时保存(编辑器.string) }
+    }
+
+    @MainActor
     final class 协调器: NSObject, NSTextFieldDelegate {
         var 视图: 录音标题输入框
+        var 鼠标监听: Any?
+        private var 主动退出 = false
+        private var 已处理离开 = false
 
         init(_ 视图: 录音标题输入框) { self.视图 = 视图 }
+
+        func controlTextDidBeginEditing(_ 通知: Notification) {
+            已处理离开 = false
+        }
 
         func controlTextDidChange(_ 通知: Notification) {
             guard let 输入框 = 通知.object as? NSTextField,
@@ -157,17 +203,55 @@ private struct 录音标题输入框: NSViewRepresentable {
             视图.输入 = 输入框.stringValue
         }
 
+        func 监听标题外点击(_ 输入框: NSTextField) {
+            鼠标监听 = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak 输入框] 事件 in
+                let 窗口编号 = 事件.windowNumber
+                let 点击 = 事件.locationInWindow
+                MainActor.assumeIsolated {
+                    guard let 输入框, let 窗口 = 输入框.window, 窗口编号 == 窗口.windowNumber,
+                          let 编辑器 = 输入框.currentEditor(), 窗口.firstResponder === 编辑器,
+                          !输入框.bounds.contains(输入框.convert(点击, from: nil))
+                    else { return }
+                    // 空白和部分 SwiftUI 按钮不接管焦点。先让原点击完成。
+                    DispatchQueue.main.async { [weak 输入框, weak 编辑器] in
+                        guard let 输入框, let 编辑器, 输入框.currentEditor() === 编辑器,
+                              输入框.window?.firstResponder === 编辑器 else { return }
+                        输入框.window?.makeFirstResponder(nil)
+                    }
+                }
+                return 事件
+            }
+        }
+
+        func 退出编辑(_ 输入框: NSTextField) {
+            主动退出 = true
+            输入框.window?.makeFirstResponder(nil)
+            主动退出 = false
+        }
+
+        func 离开时保存(_ 文字: String) {
+            guard !已处理离开 else { return }
+            已处理离开 = true
+            let 提交 = 视图.提交
+            DispatchQueue.main.async { 提交(文字, true) }
+        }
+
+        func controlTextDidEndEditing(_ 通知: Notification) {
+            guard !主动退出, let 输入框 = 通知.object as? NSTextField else { return }
+            离开时保存(输入框.stringValue)
+        }
+
         func control(_ 控件: NSControl, textView: NSTextView, doCommandBy 指令: Selector) -> Bool {
-            guard !textView.hasMarkedText() else { return false }
+            guard let 输入框 = 控件 as? NSTextField, !textView.hasMarkedText() else { return false }
             switch 指令 {
             case #selector(NSResponder.insertNewline(_:)):
-                视图.输入 = textView.string
-                视图.提交()
+                视图.提交(textView.string, false)
                 return true
             case #selector(NSResponder.cancelOperation(_:)):
                 let 原标题 = 视图.恢复()
                 textView.string = 原标题
                 控件.stringValue = 原标题
+                退出编辑(输入框)
                 return true
             default:
                 return false
