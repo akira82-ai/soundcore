@@ -4,8 +4,7 @@ import SwiftUI
 struct 录音匣: View {
     private enum 范围: String {
         case 全部 = "录音匣"
-        case 未转录, 待整理, 加星
-
+        case 未转录, 待整理, 已整理, 已删除, 加星
     }
 
     let 控制器: 录音匣控制器
@@ -29,6 +28,9 @@ struct 录音匣: View {
     @State private var 定位序号 = 0
     @State private var 选中: UInt32?
     @State private var 收起日期: Set<Date?> = []
+    @State private var 多选中 = false
+    @State private var 勾选: Set<UInt32> = []
+    @State private var 待彻底删除: Set<UInt32>?
     @State private var 错误: String?
 
     private struct 搜索定位: Equatable {
@@ -46,12 +48,12 @@ struct 录音匣: View {
     private let 蓝色 = Color(red: 24 / 255, green: 90 / 255, blue: 202 / 255)
 
     var body: some View {
-        let 分组 = 控制器.分组(搜索: 搜索, 仅加星: 当前范围 == .加星, 包含: {
-            switch 当前范围 {
-            case .未转录: 转录.文字稿列表[$0.编号] == nil
-            case .待整理: !待整理项($0.编号).isEmpty
-            default: true
-            }
+        let 录音状态 = 控制器.所有录音.reduce(into: [UInt32: 范围]()) {
+            $0[$1.编号] = 主状态($1)
+        }
+        let 状态计数 = Dictionary(grouping: 录音状态.values, by: { $0 }).mapValues(\.count)
+        let 分组 = 控制器.分组(搜索: 搜索, 仅加星: 当前范围 == .加星, 已删除: 当前范围 == .已删除, 包含: {
+            当前范围 == .全部 || 当前范围 == .加星 || 当前范围 == .已删除 || 录音状态[$0.编号] == 当前范围
         }, 补充匹配: { 录音 in
             if 当前标签 == nil { return 命中(录音) != nil }
             return 整理控制器.类型.allCases.contains { 标签搜索匹配(录音, 类型: $0) }
@@ -65,6 +67,7 @@ struct 录音匣: View {
                 }
             }
         }
+        let 当前可选 = Set(标签结果?.map(\.编号) ?? 列表.map(\.编号))
         let 当前结果 = 选中结果 ?? (搜索.isEmpty ? 标签结果?.first : nil)
         let 已完成条目 = 刚完成.flatMap { 完成 in 控制器.所有录音.first { $0.编号 == 完成.编号 } }
         let 条目 = 当前标签 == nil ? (已完成条目 ?? 当前录音(列表))
@@ -78,26 +81,36 @@ struct 录音匣: View {
             VStack(spacing: 0) {
                 顶栏(窄窗: 窄窗)
                 HStack(spacing: 0) {
-                    左栏(窄窗: 窄窗).frame(width: 左栏宽度 - 1)
+                    左栏(窄窗: 窄窗, 状态计数: 状态计数).frame(width: 左栏宽度 - 1)
                     竖线
                     VStack(spacing: 0) {
                         栏头 {
                             Text(当前标签 ?? 当前范围.rawValue).font(字体(16, .semibold))
                             Spacer()
-                            Text("\(标签结果?.count ?? 列表.count) 条").font(字体(12)).foregroundStyle(次要色)
+                            Button(多选中 ? "取消选择" : "选择") {
+                                if 多选中 { 清空勾选() } else { 多选中 = true }
+                            }
+                            .font(字体(12))
                         }
                         if 当前标签 != nil { 标签筛选栏 }
+                        if 多选中 { 批量栏(当前可选) }
                         ScrollView {
                             LazyVStack(spacing: 0) {
                                 if let 标签结果 {
-                                    ForEach(标签结果, id: \.self) { 键 in
-                                        if let 录音 = 列表.first(where: { $0.编号 == 键.编号 }) {
-                                            标签结果行(录音, 键: 键, 已选: 当前结果 == 键)
+                                    if 多选中 {
+                                        ForEach(列表.filter { 当前可选.contains($0.编号) }) { 录音 in
+                                            录音行(录音, 已选: false)
+                                        }
+                                    } else {
+                                        ForEach(标签结果, id: \.self) { 键 in
+                                            if let 录音 = 列表.first(where: { $0.编号 == 键.编号 }) {
+                                                标签结果行(录音, 键: 键, 已选: 当前结果 == 键)
+                                            }
                                         }
                                     }
                                 } else {
                                     ForEach(分组, id: \.日期) { 组 in
-                                        日期栏(组.日期, 数量: 组.录音.count)
+                                        日期栏(组.日期, 编号: Set(组.录音.map(\.编号)))
                                         if !收起日期.contains(组.日期) {
                                             ForEach(组.录音) { 录音 in
                                                 录音行(录音, 已选: 条目?.id == 录音.id)
@@ -123,6 +136,16 @@ struct 录音匣: View {
                 }
             }
         }
+        .onChange(of: 当前可选) { _, 当前 in 勾选.formIntersection(当前) }
+        .confirmationDialog("彻底删除 \(待彻底删除?.count ?? 0) 条录音？", isPresented: Binding(
+            get: { 待彻底删除 != nil }, set: { if !$0 { 待彻底删除 = nil } }
+        ), titleVisibility: .visible, presenting: 待彻底删除) { 编号 in
+            Button("彻底删除", role: .destructive) {
+                执行录音操作 { try 控制器.彻底删除(编号, 转录: 转录, 整理: 整理) }
+            }
+        } message: { _ in
+            Text("此操作无法撤销。")
+        }
         .onChange(of: 列表.map(\.编号)) { 旧列表, 新列表 in
             guard 搜索.isEmpty, (当前范围 == .未转录 || 当前范围 == .待整理), 刚完成 == nil,
                   let 编号 = 选中 ?? 旧列表.first,
@@ -138,6 +161,73 @@ struct 录音匣: View {
         .font(字体(14))
         .tint(蓝色)
         .environment(\.colorScheme, .light)
+    }
+
+    private func 主状态(_ 条目: 本机录音库.条目) -> 范围 {
+        if 条目.删除 != nil { return .已删除 }
+        guard 转录.文字稿列表[条目.编号]?.有文字 == true else { return .未转录 }
+        return 待整理项(条目.编号).isEmpty ? .已整理 : .待整理
+    }
+
+    private func 清空勾选() {
+        多选中 = false
+        勾选 = []
+    }
+
+    private func 切换勾选(_ 编号: Set<UInt32>) {
+        if 编号.isSubset(of: 勾选) { 勾选.subtract(编号) }
+        else { 勾选.formUnion(编号) }
+    }
+
+    private func 执行录音操作(_ 操作: () throws -> Void) {
+        do {
+            try 操作()
+            清空勾选()
+            刚完成 = nil
+            详情命中 = nil
+            选中结果 = nil
+            选中 = nil
+            错误 = nil
+        } catch { self.错误 = String(describing: error) }
+    }
+
+    private func 复选框(_ 标题: String, 编号: Set<UInt32>, 显示标题: Bool = false) -> some View {
+        let 全选 = !编号.isEmpty && 编号.isSubset(of: 勾选)
+        let 半选 = !全选 && !编号.isDisjoint(with: 勾选)
+        return Button { 切换勾选(编号) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: 全选 ? "checkmark.square.fill" : 半选 ? "minus.square.fill" : "square")
+                if 显示标题 { Text(标题) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(编号.isEmpty)
+        .accessibilityLabel(标题)
+        .accessibilityValue(全选 ? "已选中" : 半选 ? "部分选中" : "未选中")
+    }
+
+    private func 批量栏(_ 当前可选: Set<UInt32>) -> some View {
+        let 编号 = 勾选.intersection(当前可选)
+        return HStack(spacing: 5) {
+            复选框("全选", 编号: 当前可选, 显示标题: true)
+            Spacer(minLength: 4)
+            if 当前范围 == .已删除 {
+                Button("恢复") { 执行录音操作 { try 控制器.恢复(编号) } }
+                    .disabled(编号.isEmpty)
+                Button("彻底删除") { 待彻底删除 = 编号 }
+                    .disabled(编号.isEmpty)
+            } else {
+                Button("删除 \(编号.count) 条") { 执行录音操作 { try 控制器.移入回收站(编号) } }
+                    .disabled(编号.isEmpty)
+            }
+        }
+        .font(字体(12))
+        .padding(6)
+        .background(Color(red: 241 / 255, green: 245 / 255, blue: 251 / 255), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(边线色))
+        .padding(.horizontal, 8)
+        .padding(.top, 6)
     }
 
     private func 待整理项(_ 编号: UInt32) -> [整理控制器.类型] {
@@ -187,7 +277,7 @@ struct 录音匣: View {
         .overlay(alignment: .bottom) { 横线 }
     }
 
-    private func 左栏(窄窗: Bool) -> some View {
+    private func 左栏(窄窗: Bool, 状态计数: [范围: Int]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("录音")
                 .font(字体(12, .semibold))
@@ -196,8 +286,10 @@ struct 录音匣: View {
                 .padding(.top, 11)
             范围按钮(.全部, 图标: "▤", 窄窗: 窄窗)
             if 展开 {
-                范围按钮(.未转录, 图标: "≡", 缩进: 18)
-                范围按钮(.待整理, 图标: "◫", 缩进: 18)
+                ForEach([范围.未转录, .待整理, .已整理, .已删除], id: \.self) { 状态 in
+                    范围按钮(状态, 图标: 状态 == .未转录 ? "≡" : 状态 == .待整理 ? "◫" : 状态 == .已整理 ? "✓" : "⌫",
+                         缩进: 18, 窄窗: 窄窗, 数量: 状态 == .已删除 ? 控制器.回收站.count : 状态计数[状态, default: 0])
+                }
             }
             范围按钮(.加星, 图标: "☆")
             Text("标签").font(字体(12, .semibold)).foregroundStyle(次要色)
@@ -224,7 +316,7 @@ struct 录音匣: View {
         .background(侧栏底色)
     }
 
-    private func 范围按钮(_ 范围: 范围, 图标: String, 缩进: CGFloat = 10, 窄窗: Bool = false) -> some View {
+    private func 范围按钮(_ 范围: 范围, 图标: String, 缩进: CGFloat = 10, 窄窗: Bool = false, 数量: Int? = nil) -> some View {
         Button {
             if 范围 == .全部 && 当前范围 == .全部 && 当前标签 == nil { 展开.toggle() }
             else {
@@ -237,13 +329,8 @@ struct 录音匣: View {
                 Text(图标).accessibilityHidden(true)
                 Text(范围.rawValue).lineLimit(1).fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 0)
-                if 范围 == .未转录 {
-                    Text(控制器.所有录音.filter { 转录.文字稿列表[$0.编号] == nil }.count, format: .number)
-                        .font(字体(12)).monospacedDigit()
-                }
-                if 范围 == .待整理 {
-                    Text(控制器.所有录音.filter { !待整理项($0.编号).isEmpty }.count, format: .number)
-                        .font(字体(12)).monospacedDigit()
+                if let 数量 {
+                    Text(数量, format: .number).font(字体(12)).monospacedDigit().fixedSize()
                 }
                 if 范围 == .全部 {
                     Text(控制器.总数, format: .number)
@@ -251,13 +338,13 @@ struct 录音匣: View {
                     Text(展开 ? "▾" : "▸").fixedSize().accessibilityHidden(true)
                 }
             }
-            .padding(.leading, 窄窗 ? 4 : 缩进)
+            .padding(.leading, 窄窗 ? 缩进 - 6 : 缩进)
             .padding(.trailing, 窄窗 ? 4 : 7)
             .frame(height: 36)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .font(字体(14))
+        .font(字体(数量 == nil ? 14 : 13, 范围 == .全部 ? .semibold : .regular))
         .foregroundStyle(当前标签 == nil && 当前范围 == 范围 ? Color(red: 20 / 255, green: 76 / 255, blue: 170 / 255) : 正文色)
         .background(当前标签 == nil && 当前范围 == 范围 ? Color(red: 223 / 255, green: 234 / 255, blue: 1) : .clear,
                     in: RoundedRectangle(cornerRadius: 7))
@@ -328,22 +415,26 @@ struct 录音匣: View {
         .accessibilityAddTraits(已选 ? .isSelected : [])
     }
 
-    private func 日期栏(_ 日期: Date?, 数量: Int) -> some View {
-        Button {
-            if 收起日期.contains(日期) { 收起日期.remove(日期) }
-            else { 收起日期.insert(日期) }
-        } label: {
-            HStack(spacing: 6) {
-                Text(收起日期.contains(日期) ? "▸" : "▾").accessibilityHidden(true)
-                Text(日期标题(日期))
-                Spacer()
-                Text(数量, format: .number).monospacedDigit()
+    private func 日期栏(_ 日期: Date?, 编号: Set<UInt32>) -> some View {
+        HStack(spacing: 6) {
+            Button {
+                if 收起日期.contains(日期) { 收起日期.remove(日期) }
+                else { 收起日期.insert(日期) }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(收起日期.contains(日期) ? "▸" : "▾")
+                    if !多选中 { Text(日期标题(日期)) }
+                }
+                .frame(minHeight: 27)
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 8)
-            .frame(height: 27)
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(收起日期.contains(日期) ? "展开" : "折叠")\(日期标题(日期))")
+            if 多选中 { 复选框(日期标题(日期), 编号: 编号, 显示标题: true) }
+            Spacer()
+            Text(编号.count, format: .number).monospacedDigit()
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
         .font(字体(12))
         .foregroundStyle(次要色)
         .padding(.top, 6)
@@ -351,6 +442,7 @@ struct 录音匣: View {
 
     private func 录音行(_ 录音: 本机录音库.条目, 已选: Bool) -> some View {
         Button {
+            if 多选中 { 切换勾选([录音.id]); return }
             刚完成 = nil
             选中 = 录音.id
             定位序号 += 1
@@ -360,6 +452,10 @@ struct 录音匣: View {
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 9) {
+                    if 多选中 {
+                        Image(systemName: 勾选.contains(录音.id) ? "checkmark.square.fill" : "square")
+                            .accessibilityHidden(true)
+                    }
                     Text(高亮(录音.标题, 搜索: 搜索)).font(字体(14, .semibold)).lineLimit(1)
                     Spacer(minLength: 0)
                     if let 时间 = 录音.录制时间 {
@@ -375,9 +471,9 @@ struct 录音匣: View {
                     Text(待整理项(录音.编号).map { 类型 in
                         let 键 = 整理控制器.键(录音.编号, 类型)
                         return 整理.已有(键) ? "\(类型.rawValue)待更新" : (类型 == .摘要 ? "缺摘要" : "待提取待办")
-                    }.joined(separator: " · ")).foregroundStyle(次要色).lineLimit(1)
+                    }.joined(separator: " · ")).font(字体(12)).foregroundStyle(次要色).lineLimit(1)
                 } else {
-                    Text("录音豆 · \(时长(录音))").foregroundStyle(次要色).lineLimit(1)
+                    Text("录音豆 · \(时长(录音))").font(字体(12)).foregroundStyle(次要色).lineLimit(1)
                 }
             }
             .padding(.horizontal, 8)
@@ -390,7 +486,7 @@ struct 录音匣: View {
             if !已选 { 横线.opacity(0.55) }
         }
         .padding(.vertical, 2)
-        .accessibilityAddTraits(已选 ? .isSelected : [])
+        .accessibilityAddTraits((多选中 ? 勾选.contains(录音.id) : 已选) ? .isSelected : [])
     }
 
     private func 命中(_ 录音: 本机录音库.条目) -> 转录控制器.段落? {
@@ -398,7 +494,8 @@ struct 录音匣: View {
     }
 
     private func 当前录音(_ 列表: [本机录音库.条目]) -> 本机录音库.条目? {
-        控制器.所有录音.first { $0.编号 == 选中 } ?? (搜索.isEmpty ? 列表.first : nil)
+        let 可保留 = 当前范围 == .已删除 ? 控制器.回收站 : 控制器.所有录音
+        return 可保留.first { $0.编号 == 选中 } ?? (搜索.isEmpty ? 列表.first : nil)
     }
 
     private func 保留当前详情() {
@@ -413,10 +510,9 @@ struct 录音匣: View {
                 }.first
             }
         } else if 选中 == nil {
-            选中 = (刚完成 ?? 控制器.分组(搜索: "", 仅加星: 当前范围 == .加星, 包含: {
+            选中 = (刚完成 ?? 控制器.分组(搜索: "", 仅加星: 当前范围 == .加星, 已删除: 当前范围 == .已删除, 包含: {
                 switch 当前范围 {
-                case .未转录: 转录.文字稿列表[$0.编号] == nil
-                case .待整理: !待整理项($0.编号).isEmpty
+                case .未转录, .待整理, .已整理: 主状态($0) == 当前范围
                 default: true
                 }
             }).first?.录音.first)?.编号
@@ -463,6 +559,7 @@ struct 录音匣: View {
                 查询(关键词, 更新关键词: 更新关键词)
                 return
             }
+            if 搜索 != 关键词 { 清空勾选() }
             搜索 = 关键词
             段落命中 = 结果
             停止搜索()
@@ -479,11 +576,13 @@ struct 录音匣: View {
 
     private func 清空结果() {
         停止搜索()
+        if !搜索.isEmpty { 清空勾选() }
         搜索 = ""
         段落命中 = [:]
     }
 
     private func 重置范围搜索() {
+        清空勾选()
         刚完成 = nil
         选中 = nil
         详情命中 = nil
@@ -495,7 +594,12 @@ struct 录音匣: View {
                     边距: CGFloat, 窄详情: Bool) -> some View {
         VStack(spacing: 0) {
             栏头(高度: 55) {
-                if let 条目 {
+                if let 条目, 条目.删除 != nil {
+                    Button("恢复") { 执行录音操作 { try 控制器.恢复([条目.id]) } }
+                        .disabled(条目.删除 == .清理中)
+                    Button("彻底删除") { 待彻底删除 = [条目.id] }
+                } else if let 条目 {
+                    Button("删除录音") { 执行录音操作 { try 控制器.移入回收站([条目.id]) } }
                     Button {
                         do { try 控制器.切换加星(条目) }
                         catch { self.错误 = String(describing: error) }
@@ -511,12 +615,19 @@ struct 录音匣: View {
                 Spacer()
             }
             if let 错误 {
-                异常提示("加星状态保存失败 · \(错误)") {
+                异常提示(错误) {
                     Button("关闭") { self.错误 = nil }
                 }
                 .padding(.horizontal, 边距)
             }
-            if let 条目 {
+            if let 条目, 条目.删除 != nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(条目.标题).font(字体(24, .semibold))
+                    Text("\(条目.录制时间?.formatted() ?? "日期未知") · \(时长(条目))").foregroundStyle(次要色)
+                }
+                .padding(边距)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if let 条目 {
                 let 定位 = 详情命中.flatMap { $0.编号 == 条目.编号 ? $0 : nil }
                 VStack(alignment: .leading, spacing: 8) {
                     录音回听(

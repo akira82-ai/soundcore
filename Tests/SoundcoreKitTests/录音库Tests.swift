@@ -129,3 +129,38 @@ private func 用完就删(_ 目录: URL) {
     #expect(控制器.分组(搜索: "42", 仅加星: false).first?.录音.map(\.id) == [42])
     #expect(控制器.分组(搜索: "", 仅加星: true).isEmpty)
 }
+
+@Test @MainActor func 回收站跨重启保留内容并阻止同步重新添加() async throws {
+    let 目录 = try 临时录音目录()
+    defer { 用完就删(目录) }
+    let 库 = try 本机录音库(目录: 目录)
+    let 录音 = 下载好的录音(编号: 编号, 开始时间: nil, 时长: 0.02, 标记: [], 音频: Data(真包.取(1)[0]))
+    try await 库.收下(录音)
+    try 库.设置标题("待恢复录音", 编号: 编号)
+    try 库.移入回收站([编号])
+    let 重开 = try 本机录音库(目录: 目录)
+    let 控制器 = 录音匣控制器(录音库: 重开)
+    #expect(控制器.分组(搜索: "待恢复", 仅加星: false).isEmpty)
+    #expect(控制器.分组(搜索: "待恢复", 仅加星: false, 已删除: true).first?.录音.first?.id == 编号)
+    #expect(重开.跳过同步(编号))
+    try await 重开.收下(录音)
+    try 重开.恢复([编号])
+    #expect(重开.列表.first?.标题 == "待恢复录音")
+    #expect(!重开.跳过同步(编号))
+    try 重开.移入回收站([编号])
+
+    #expect(throws: 录音库错误.self) {
+        try 重开.彻底删除([编号]) { _ in throw 录音库错误("模拟内容清理失败") }
+    }
+    let 续清理 = try 本机录音库(目录: 目录)
+    #expect(续清理.回收站.first?.删除 == .清理中)
+    #expect(throws: 录音库错误.self) { try 续清理.恢复([编号]) }
+    try 续清理.彻底删除([编号]) { _ in }
+    let 清理后 = try 本机录音库(目录: 目录)
+    try await 清理后.收下(录音)
+    #expect(清理后.列表.isEmpty)
+    #expect(清理后.回收站.isEmpty)
+    #expect(清理后.跳过同步(编号))
+    #expect(!FileManager.default.fileExists(atPath: 清理后.回听文件(编号: 编号).path))
+    #expect(!FileManager.default.fileExists(atPath: 目录.appendingPathComponent("\(编号).ogg").path))
+}

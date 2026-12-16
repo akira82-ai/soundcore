@@ -251,6 +251,19 @@ public final class 整理控制器 {
         return Array((候选.filter { 目录.contains($0) } + 候选.filter { !目录.contains($0) }).prefix(3))
     }
 
+    func 正在处理(_ 编号: UInt32) -> Bool { 处理中.contains { $0.编号 == 编号 } }
+
+    func 清除内容(_ 编号: UInt32) throws {
+        try 清除录音文件(目录.appendingPathComponent("\(编号).json"))
+        取消标题建议(编号: 编号)
+        标题建议列表[编号] = nil
+        结果列表[编号] = nil
+        for 类型 in 类型.allCases {
+            草稿列表[键(编号, 类型)] = nil
+            错误[键(编号, 类型)] = nil
+        }
+    }
+
     private func 保存(_ 结果: 结果, 编号: UInt32) throws {
         try JSONEncoder().encode(结果).write(to: 目录.appendingPathComponent("\(编号).json"), options: .atomic)
         结果列表[编号] = 结果

@@ -152,6 +152,17 @@ public final class 转录控制器 {
         文字稿列表[编号] = 稿
     }
 
+    func 正在处理(_ 编号: UInt32) -> Bool { 执行中[编号] != nil }
+
+    func 清除内容(_ 编号: UInt32) throws {
+        try 清除录音文件(文件(编号, 工作中: false))
+        try 清除录音文件(文件(编号, 工作中: true))
+        文字稿列表[编号] = nil
+        任务列表[编号] = nil
+        请求过程[编号] = nil
+        状态列表[编号] = nil
+    }
+
     private func 文件(_ 编号: UInt32, 工作中: Bool) -> URL {
         目录.appendingPathComponent(工作中 ? "\(编号).转录.json" : "\(编号).json")
     }

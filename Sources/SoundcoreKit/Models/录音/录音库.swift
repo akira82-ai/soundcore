@@ -27,9 +27,19 @@ public struct 下载好的录音: Sendable {
 @MainActor
 public protocol 录音库: AnyObject {
     /// 已经在本机的录音：编号 → 时长（秒）。
+    func 跳过同步(_ 编号: UInt32) -> Bool
     func 已下载的录音() -> [UInt32: TimeInterval]
     /// 存一条录音。存不下就抛出来，不能悄悄算成功。
     func 收下(_ 录音: 下载好的录音) async throws
+}
+
+public extension 录音库 {
+    func 跳过同步(_ 编号: UInt32) -> Bool { false }
+}
+
+func 清除录音文件(_ 文件: URL) throws {
+    do { try FileManager.default.removeItem(at: 文件) }
+    catch let 错误 as CocoaError where 错误.code == .fileNoSuchFile { }
 }
 
 public struct 录音库错误: Error, CustomStringConvertible, Sendable {
@@ -48,6 +58,11 @@ public final class 本机录音库: 录音库 {
 
     let 目录: URL
     private var 索引: [条目]
+    private var 正在写入: Set<UInt32> = []
+
+    public enum 删除状态: String, Codable {
+        case 回收站, 清理中, 已清理
+    }
 
     /// 编号、时长、标记。索引里一条录音一行。
     public struct 条目: Codable, Equatable, Identifiable {
@@ -57,6 +72,7 @@ public final class 本机录音库: 录音库 {
         public let 标记: [TimeInterval]
         public var 开始时间: Date? = nil
         public var 已加星: Bool? = nil
+        public fileprivate(set) var 删除: 删除状态? = nil
         fileprivate var 自定义标题: String? = nil
 
         public var 录制时间: Date? { 开始时间 ?? RemoteFile(id: 编号, durationMs: 0).startDate }
@@ -89,7 +105,47 @@ public final class 本机录音库: 录音库 {
         Dictionary(索引.map { ($0.编号, $0.时长) }, uniquingKeysWith: { 前, _ in 前 })
     }
 
-    public var 列表: [条目] { 索引 }
+    public var 列表: [条目] { 索引.filter { $0.删除 == nil } }
+    public var 回收站: [条目] { 索引.filter { $0.删除 == .回收站 || $0.删除 == .清理中 } }
+
+    public func 跳过同步(_ 编号: UInt32) -> Bool { 找条目(编号)?.删除 != nil }
+
+    func 移入回收站(_ 编号: Set<UInt32>) throws {
+        try 更改索引 { 条目 in
+            if 编号.contains(条目.编号), 条目.删除 == nil { 条目.删除 = .回收站 }
+        }
+    }
+
+    func 恢复(_ 编号: Set<UInt32>) throws {
+        guard !回收站.contains(where: { 编号.contains($0.编号) && $0.删除 == .清理中 }) else {
+            throw 录音库错误("所选录音已开始彻底删除，请重试清理")
+        }
+        try 更改索引 { 条目 in
+            if 编号.contains(条目.编号), 条目.删除 == .回收站 { 条目.删除 = nil }
+        }
+    }
+
+    func 彻底删除(_ 编号: Set<UInt32>, 清除内容: (UInt32) throws -> Void) throws {
+        let 目标 = Set(回收站.map(\.编号)).intersection(编号)
+        guard 正在写入.isDisjoint(with: 目标) else { throw 录音库错误("录音正在同步，请稍后重试") }
+        try 更改索引 { 条目 in
+            if 目标.contains(条目.编号) { 条目.删除 = .清理中 }
+        }
+        for id in 目标.sorted() {
+            try 清除内容(id)
+            try 清除录音文件(回听文件(编号: id))
+            try 清除录音文件(目录.appendingPathComponent("\(id).ogg"))
+            try 更新条目(id) { $0 = 条目(编号: id, 时长: 0, 标记: [], 删除: .已清理) }
+        }
+    }
+
+    private func 更改索引(_ 修改: (inout 条目) -> Void) throws {
+        var 新索引 = 索引
+        for i in 新索引.indices { 修改(&新索引[i]) }
+        guard 新索引 != 索引 else { return }
+        try 存索引(新索引)
+        索引 = 新索引
+    }
 
     public func 设置加星(_ 已加星: Bool, 编号: UInt32) throws {
         try 更新条目(编号) { $0.已加星 = 已加星 }
@@ -113,13 +169,16 @@ public final class 本机录音库: 录音库 {
     }
 
     public func 收下(_ 录音: 下载好的录音) async throws {
+        guard !跳过同步(录音.编号) else { return }
+        guard 正在写入.insert(录音.编号).inserted else { throw 录音库错误("录音正在写入") }
+        defer { 正在写入.remove(录音.编号) }
         // 写文件、解码 WAV 都费时间，放到后台做，不卡界面。
         let 目录 = self.目录
         try await Task.detached(priority: .utility) { try Self.写(录音, 到: 目录) }.value
         let 旧条目 = 找条目(录音.编号)
         let 新条目 = 条目(编号: 录音.编号, 时长: 录音.时长, 标记: 录音.标记,
                       开始时间: 录音.开始时间 ?? 旧条目?.开始时间, 已加星: 旧条目?.已加星,
-                      自定义标题: 旧条目?.自定义标题)
+                      删除: 旧条目?.删除, 自定义标题: 旧条目?.自定义标题)
         var 新索引 = 索引
         if let 位置 = 新索引.firstIndex(where: { $0.编号 == 录音.编号 }) { 新索引[位置] = 新条目 }
         else { 新索引.append(新条目) }

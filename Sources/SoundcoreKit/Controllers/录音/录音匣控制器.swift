@@ -10,11 +10,26 @@ public final class 录音匣控制器 {
 
     public var 所有录音: [本机录音库.条目] { 录音库.列表 }
 
+    public var 回收站: [本机录音库.条目] { 录音库.回收站 }
+
+    public func 移入回收站(_ 编号: Set<UInt32>) throws { try 录音库.移入回收站(编号) }
+    public func 恢复(_ 编号: Set<UInt32>) throws { try 录音库.恢复(编号) }
+
+    public func 彻底删除(_ 编号: Set<UInt32>, 转录: 转录控制器, 整理: 整理控制器) throws {
+        guard !编号.contains(where: { 转录.正在处理($0) || 整理.正在处理($0) }) else {
+            throw 录音库错误("所选录音正在处理，请稍后重试")
+        }
+        try 录音库.彻底删除(编号) {
+            try 转录.清除内容($0)
+            try 整理.清除内容($0)
+        }
+    }
+
     public var 总数: Int { 录音库.列表.count }
 
-    public func 分组(搜索: String, 仅加星: Bool, 包含: (本机录音库.条目) -> Bool = { _ in true }, 补充匹配: (本机录音库.条目) -> Bool = { _ in false }) -> [(日期: Date?, 录音: [本机录音库.条目])] {
+    public func 分组(搜索: String, 仅加星: Bool, 已删除: Bool = false, 包含: (本机录音库.条目) -> Bool = { _ in true }, 补充匹配: (本机录音库.条目) -> Bool = { _ in false }) -> [(日期: Date?, 录音: [本机录音库.条目])] {
         let 关键词 = 搜索.trimmingCharacters(in: .whitespacesAndNewlines)
-        let 条目 = 录音库.列表.filter {
+        let 条目 = (已删除 ? 录音库.回收站 : 录音库.列表).filter {
             包含($0) && (!仅加星 || $0.已加星 == true) &&
                 (关键词.isEmpty || $0.标题.localizedStandardContains(关键词) || 补充匹配($0))
         }.sorted {
