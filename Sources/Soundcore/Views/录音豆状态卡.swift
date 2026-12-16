@@ -37,47 +37,48 @@ struct 录音豆状态卡: View {
                 Circle().fill(状态颜色(状态)).frame(width: 6, height: 6)
                     .accessibilityHidden(true)
                 Text("录音豆").font(.system(size: 12, weight: .semibold))
+                Spacer(minLength: 0)
+                if 状态 == .已连接 || 状态 == .未连接 {
+                    状态文字(状态 == .已连接 ? "已连接" : "未连接")
+                }
             }
             .frame(height: 18)
 
-            switch 状态 {
-            case .未连接:
-                状态文字("未连接")
-                操作("连接录音豆", 执行: 设备.连接录音豆)
-            case .正在连接:
-                HStack {
-                    状态文字("正在连接…")
-                    Spacer(minLength: 0)
-                    ProgressView().controlSize(.mini)
-                        .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                switch 状态 {
+                case .未连接:
+                    操作("连接录音豆", 执行: 设备.连接录音豆)
+                case .正在连接:
+                    HStack {
+                        状态文字("正在连接…")
+                        Spacer(minLength: 0)
+                        ProgressView().controlSize(.mini)
+                            .accessibilityHidden(true)
+                    }
+                case .已连接:
+                    电量("本体", 图片: "录音豆本体", 百分比: 设备.概况?.录音豆电量)
+                    电量("充电仓", 图片: "录音豆充电仓", 百分比: 设备.概况?.充电盒电量)
+                case .正在同步(let 进度):
+                    Text("正在同步第 \(设备.同步序号) 条，共 \(设备.同步总数) 条")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    ProgressView(value: 进度.比例)
+                        .accessibilityLabel("当前录音同步进度")
+                case .蓝牙异常(let 描述):
+                    状态文字(描述, 失败: true)
+                    操作("连接录音豆", 执行: 设备.连接录音豆)
+                case .连接失败:
+                    状态文字("连接失败", 失败: true)
+                    操作("重试连接", 执行: 设备.连接录音豆)
+                case .同步失败(let 编号):
+                    状态文字("同步失败", 失败: true)
+                    操作("重试同步") { 设备.下载(编号) }
+                case .同步断开:
+                    状态文字("连接已断开", 失败: true)
+                    操作("重新连接", 执行: 设备.连接录音豆)
                 }
-            case .已连接:
-                状态文字("已连接")
-                if let 概况 = 设备.概况 {
-                    电量("本体", 图片: "录音豆本体", 百分比: 概况.录音豆电量)
-                    电量("充电仓", 图片: "录音豆充电仓", 百分比: 概况.充电盒电量)
-                }
-            case .正在同步(let 进度):
-                Spacer(minLength: 0)
-                Text("正在同步第 \(设备.同步序号) 条，共 \(设备.同步总数) 条")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                ProgressView(value: 进度.比例)
-                    .accessibilityLabel("当前录音同步进度")
-            case .蓝牙异常(let 描述):
-                状态文字(描述, 失败: true)
-                操作("连接录音豆", 执行: 设备.连接录音豆)
-            case .连接失败:
-                状态文字("连接失败", 失败: true)
-                操作("重试连接", 执行: 设备.连接录音豆)
-            case .同步失败(let 编号):
-                状态文字("同步失败", 失败: true)
-                操作("重试同步") { 设备.下载(编号) }
-            case .同步断开:
-                状态文字("连接已断开", 失败: true)
-                操作("重新连接", 执行: 设备.连接录音豆)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
@@ -121,7 +122,7 @@ struct 录音豆状态卡: View {
         .foregroundStyle(是异常(当前状态) ? AnyShapeStyle(异常样式.文字) : AnyShapeStyle(.tint))
     }
 
-    private func 电量(_ 标题: String, 图片: String, 百分比: Int) -> some View {
+    private func 电量(_ 标题: String, 图片: String, 百分比: Int?) -> some View {
         HStack(spacing: 2) {
             if let 地址 = Bundle.module.url(forResource: 图片, withExtension: "png"),
                let 图 = NSImage(contentsOf: 地址) {
@@ -131,8 +132,26 @@ struct 录音豆状态卡: View {
             }
             Text(标题).font(.system(size: 10)).foregroundStyle(.secondary).fixedSize()
             Spacer(minLength: 0)
-            Text("\(百分比)%").font(.system(size: 11, weight: .semibold)).monospacedDigit().fixedSize()
+            if let 百分比 {
+                Text("\(百分比)%")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(电量颜色(百分比))
+                    .monospacedDigit()
+                    .fixedSize()
+            } else {
+                Text("—").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("无电量读数")
+            }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func 电量颜色(_ 百分比: Int) -> Color {
+        switch 百分比 {
+        case ...10: Color(red: 180.0 / 255, green: 35.0 / 255, blue: 24.0 / 255)
+        case 11...30: Color(red: 154.0 / 255, green: 75.0 / 255, blue: 8.0 / 255)
+        default: .primary
+        }
     }
 }
