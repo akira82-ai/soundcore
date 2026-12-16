@@ -62,8 +62,22 @@ struct 录音豆状态卡: View {
                     Text("正在同步第 \(设备.同步序号) 条，共 \(设备.同步总数) 条")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                    ProgressView(value: 进度.比例)
-                        .accessibilityLabel("当前录音同步进度")
+                    Group {
+                        if 进度.预期 > 0 {
+                            HStack(spacing: 6) {
+                                ProgressView(value: 进度.比例)
+                                    .accessibilityLabel("当前录音同步进度")
+                                Text(进度.比例.formatted(.percent.rounded(rule: .down).precision(.fractionLength(0))))
+                                    .font(.system(size: 11).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .accessibilityHidden(true)
+                            }
+                        } else {
+                            ProgressView()
+                                .progressViewStyle(.linear)
+                                .accessibilityLabel("当前录音同步进度")
+                        }
+                    }
                 case .蓝牙异常(let 描述):
                     状态文字(描述, 失败: true)
                     操作("连接录音豆", 执行: 设备.连接录音豆)
