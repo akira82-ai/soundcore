@@ -166,14 +166,8 @@ private struct 录音标题输入框: NSViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
         let 宽度 = min(486, max(1, proposal.width ?? 486))
         let 文字 = 输入.isEmpty ? "输入标题" : 输入
-        let 样式 = NSMutableParagraphStyle()
-        样式.lineBreakMode = .byWordWrapping
-        let 高度 = (文字 as NSString).boundingRect(
-            with: CGSize(width: max(1, 宽度 - 4), height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: nsView.font ?? NSFont.boldSystemFont(ofSize: 27), .paragraphStyle: 样式]
-        ).height
-        return CGSize(width: 宽度, height: max(34, ceil(高度) + 4))
+        let 字体 = nsView.font ?? NSFont.boldSystemFont(ofSize: 27)
+        return CGSize(width: 宽度, height: context.coordinator.测量高度(文字, 宽度: 宽度, 字体: 字体))
     }
 
     func makeCoordinator() -> 协调器 { 协调器(self) }
@@ -190,8 +184,36 @@ private struct 录音标题输入框: NSViewRepresentable {
         var 鼠标监听: Any?
         private var 主动退出 = false
         private var 已处理离开 = false
+        private var 测量文字 = ""
+        private var 测量字体: NSFont?
+        private var 标题高度: [CGFloat: CGFloat] = [:]
+        private let 换行样式: NSParagraphStyle = {
+            let 样式 = NSMutableParagraphStyle()
+            样式.lineBreakMode = .byWordWrapping
+            return 样式
+        }()
 
         init(_ 视图: 录音标题输入框) { self.视图 = 视图 }
+
+        func 测量高度(_ 文字: String, 宽度: CGFloat, 字体: NSFont) -> CGFloat {
+            if 测量字体 != 字体 || !测量文字.utf16.elementsEqual(文字.utf16) {
+                测量文字 = 文字
+                测量字体 = 字体
+                标题高度.removeAll(keepingCapacity: true)
+            }
+            if let 高度 = 标题高度[宽度] { return 高度 }
+
+            let 文字高度 = (文字 as NSString).boundingRect(
+                with: CGSize(width: max(1, 宽度 - 4), height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: 字体, .paragraphStyle: 换行样式]
+            ).height
+            let 高度 = max(34, ceil(文字高度) + 4)
+            // 拖动时可重复请求同一宽度；限制长期累积的尺寸数量。
+            if 标题高度.count >= 512 { 标题高度.removeAll(keepingCapacity: true) }
+            标题高度[宽度] = 高度
+            return 高度
+        }
 
         func controlTextDidBeginEditing(_ 通知: Notification) {
             已处理离开 = false
