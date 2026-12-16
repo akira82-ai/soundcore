@@ -28,6 +28,7 @@ struct 录音匣: View {
     @State private var 定位序号 = 0
     @State private var 选中: UInt32?
     @State private var 收起日期: Set<Date?> = []
+    @Environment(\.accessibilityReduceMotion) private var 减少动态效果
     @State private var 多选中 = false
     @State private var 勾选: Set<UInt32> = []
     @State private var 待彻底删除: Set<UInt32>?
@@ -87,13 +88,28 @@ struct 录音匣: View {
                         栏头 {
                             Text(当前标签 ?? 当前范围.rawValue).font(字体(16, .semibold))
                             Spacer()
-                            Button(多选中 ? "取消选择" : "选择") {
-                                if 多选中 { 清空勾选() } else { 多选中 = true }
+                            Button {
+                                withAnimation(减少动态效果 ? nil : .easeInOut(duration: 0.18)) {
+                                    if 多选中 { 清空勾选() } else { 多选中 = true }
+                                }
+                            } label: {
+                                if 多选中 {
+                                    Text("退出")
+                                } else {
+                                    列表选择图标()
+                                        .fill(.foreground, style: FillStyle(eoFill: true))
+                                        .frame(width: 16, height: 16)
+                                }
                             }
                             .font(字体(12))
+                            .accessibilityLabel(多选中 ? "退出选择模式" : "选择录音")
+                            .help(多选中 ? "退出选择模式" : "选择录音")
                         }
                         if 当前标签 != nil { 标签筛选栏 }
-                        if 多选中 { 批量栏(当前可选) }
+                        if 多选中 {
+                            批量栏(当前可选)
+                                .transition(.offset(y: -5).combined(with: .opacity))
+                        }
                         ScrollView {
                             LazyVStack(spacing: 0) {
                                 if let 标签结果 {
@@ -430,7 +446,10 @@ struct 录音匣: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(收起日期.contains(日期) ? "展开" : "折叠")\(日期标题(日期))")
-            if 多选中 { 复选框(日期标题(日期), 编号: 编号, 显示标题: true) }
+            if 多选中 {
+                复选框(日期标题(日期), 编号: 编号, 显示标题: true)
+                    .transition(.opacity)
+            }
             Spacer()
             Text(编号.count, format: .number).monospacedDigit()
         }
@@ -441,7 +460,8 @@ struct 录音匣: View {
     }
 
     private func 录音行(_ 录音: 本机录音库.条目, 已选: Bool) -> some View {
-        Button {
+        let 高亮行 = 多选中 ? 勾选.contains(录音.id) : 已选
+        return Button {
             if 多选中 { 切换勾选([录音.id]); return }
             刚完成 = nil
             选中 = 录音.id
@@ -455,6 +475,7 @@ struct 录音匣: View {
                     if 多选中 {
                         Image(systemName: 勾选.contains(录音.id) ? "checkmark.square.fill" : "square")
                             .accessibilityHidden(true)
+                            .transition(.scale(scale: 0.8).combined(with: .opacity))
                     }
                     Text(高亮(录音.标题, 搜索: 搜索)).font(字体(14, .semibold)).lineLimit(1)
                     Spacer(minLength: 0)
@@ -481,12 +502,12 @@ struct 录音匣: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(已选 ? 选中行色 : .white, in: RoundedRectangle(cornerRadius: 7))
+        .background(高亮行 ? 选中行色 : .white, in: RoundedRectangle(cornerRadius: 7))
         .overlay(alignment: .bottom) {
-            if !已选 { 横线.opacity(0.55) }
+            if !高亮行 { 横线.opacity(0.55) }
         }
         .padding(.vertical, 2)
-        .accessibilityAddTraits((多选中 ? 勾选.contains(录音.id) : 已选) ? .isSelected : [])
+        .accessibilityAddTraits(高亮行 ? .isSelected : [])
     }
 
     private func 命中(_ 录音: 本机录音库.条目) -> 转录控制器.段落? {
@@ -683,5 +704,22 @@ struct 录音匣: View {
         if Calendar.current.isDateInToday(日期) { return "今天" }
         if Calendar.current.isDateInYesterday(日期) { return "昨天" }
         return 日期.formatted(date: .abbreviated, time: .omitted)
+    }
+}
+
+
+/// ListOutlined 的 24 × 24 坐标，使用奇偶填充挖空两个圆环。
+private struct 列表选择图标: Shape {
+    func path(in rect: CGRect) -> Path {
+        var 图形 = Path()
+        for y: CGFloat in [2, 14] {
+            图形.addEllipse(in: CGRect(x: 1, y: y, width: 8, height: 8))
+            图形.addEllipse(in: CGRect(x: 3, y: y + 2, width: 4, height: 4))
+        }
+        for y: CGFloat in [5, 17] {
+            图形.addRoundedRect(in: CGRect(x: 11, y: y, width: 12, height: 2), cornerSize: CGSize(width: 1, height: 1))
+        }
+        let 缩放 = CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24)
+        return 图形.applying(缩放.concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY)))
     }
 }
