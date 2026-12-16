@@ -19,6 +19,25 @@ public final class 转录控制器 {
                 return !文字.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
         }
+        public func 就近文字段落帧(秒数: TimeInterval) -> Int64? {
+            let 位置 = 秒数 * 采样率
+            guard 位置.isFinite, 采样率 > 0 else { return nil }
+
+            var 最近帧: Int64?
+            var 最近距离 = Double.infinity
+            for 段 in 段落列表 {
+                guard let 文字 = 段.文字, !文字.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                let 开始 = Double(段.开始帧), 结束 = Double(段.结束帧)
+                if 开始 <= 位置 && 位置 < 结束 { return 段.开始帧 }
+                let 距离 = max(开始 - 位置, 位置 - 结束)
+                if 距离 < 最近距离 {
+                    最近距离 = 距离
+                    最近帧 = 段.开始帧
+                }
+            }
+            return 最近帧
+        }
+
         public var 已完成: Bool { 段落列表.allSatisfy { $0.文字 != nil } }
         public var 进度: Double { Double(段落列表.filter { $0.文字 != nil }.count) / Double(max(1, 段落列表.count)) }
     }

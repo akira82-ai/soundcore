@@ -34,6 +34,8 @@ struct 录音回听: View {
     let 搜索定位序号: Int?
     @State private var 显示转录设置 = false
     @State private var 当前段落帧: Int64?
+    @State private var 播放条定位序号: UUID?
+    @GestureState private var 拖动预览: TimeInterval?
     @State private var 编辑索引: Int?
     @State private var 编辑文字 = ""
     @State private var 所选变更: Set<UUID> = []
@@ -115,6 +117,12 @@ struct 录音回听: View {
                     await Task.yield()
                     guard !Task.isCancelled else { return }
                     滚动.scrollTo(命中帧, anchor: .center)
+                }
+                .task(id: 播放条定位序号) {
+                    guard 播放条定位序号 != nil, let 帧 = 当前段落帧 else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled, 当前页签 == .文字稿, 当前段落帧 == 帧 else { return }
+                    滚动.scrollTo(帧, anchor: .center)
                 }
             }
         }
@@ -502,6 +510,15 @@ struct 录音回听: View {
         .accessibilityLabel(回听.正在播放 ? "暂停" : "播放")
     }
 
+    private func 提交播放定位(_ 秒数: TimeInterval) {
+        guard 回听.已就绪, 秒数.isFinite else { return }
+        回听.定位(秒数)
+        guard let 帧 = 转录.文字稿列表[编号]?.就近文字段落帧(秒数: 回听.位置) else { return }
+        当前段落帧 = 帧
+        当前页签 = .文字稿
+        播放条定位序号 = UUID()
+    }
+
     private var 进度条: some View {
         let 有效范围 = 0...(时长 > 0 ? 时长 : 1)
         let 有效标记 = 标记.indices.filter { 有效范围.contains(标记[$0]) }
@@ -510,7 +527,7 @@ struct 录音回听: View {
         return VStack(spacing: 0) {
             GeometryReader { 几何 in
                 let 轨道宽 = max(1, 几何.size.width - 2 * 末端留白)
-                let 进度宽 = 轨道宽 * (回听.位置 / 有效范围.upperBound)
+                let 进度宽 = 轨道宽 * ((拖动预览 ?? 回听.位置) / 有效范围.upperBound)
 
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color(red: 203 / 255, green: 215 / 255, blue: 232 / 255))
@@ -525,13 +542,18 @@ struct 录音回听: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { 拖动 in
-                    回听.定位((拖动.location.x - 末端留白) / 轨道宽 * 时长)
-                })
+                .gesture(DragGesture(minimumDistance: 0)
+                    .updating($拖动预览) { 拖动, 预览, _ in
+                        let 比例 = min(max(0, (拖动.location.x - 末端留白) / 轨道宽), 1)
+                        预览 = 比例 * 时长
+                    }
+                    .onEnded { 拖动 in
+                        提交播放定位((拖动.location.x - 末端留白) / 轨道宽 * 时长)
+                    })
             }
             .frame(height: 16)
             .accessibilityRepresentation {
-                Slider(value: Binding(get: { 回听.位置 }, set: { 回听.定位($0) }), in: 有效范围) {
+                Slider(value: Binding(get: { 回听.位置 }, set: { 提交播放定位($0) }), in: 有效范围) {
                     Text("回听位置")
                 }
                 .accessibilityValue(时间(回听.位置))
@@ -566,7 +588,7 @@ struct 录音回听: View {
     }
 
     private var 时间显示: some View {
-        Text("\(时间(回听.位置)) / \(时间(时长))")
+        Text("\(时间(拖动预览 ?? 回听.位置)) / \(时间(时长))")
             .font(.system(size: 11, design: .monospaced))
             .foregroundStyle(次要色)
             .fixedSize()
