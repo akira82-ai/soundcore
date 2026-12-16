@@ -30,7 +30,8 @@ struct 应用入口: App {
             self.整理 = try .init(目录: 应用目录.appendingPathComponent("整理", isDirectory: true))
             self.录音匣控制器 = .init(录音库: 录音库)
             设备 = try 设备控制器(蓝牙: 系统蓝牙(), 录音库: 录音库,
-                                 台账文件: 应用目录.appendingPathComponent("设备台账.json"))
+                                 台账文件: 应用目录.appendingPathComponent("设备台账.json"),
+                                 同步偏好: .standard)
         } catch {
             // 录音库、设备台账打不开就没法工作。和日志一样带着原因直接崩，不拿着旧数据悄悄往下走
             fatalError("录音库或设备台账打不开：\(error)")
@@ -56,6 +57,9 @@ struct 应用入口: App {
             CommandGroup(after: .windowArrangement) {
                 Button("打开设备验收页") { 打开窗口(id: "设备验收") }
             }
+        }
+        Settings {
+            应用设置(设备: 设备, 转录: 转录)
         }
         Window("转录设置", id: "转录设置") {
             转录设置窗口(转录: 转录)

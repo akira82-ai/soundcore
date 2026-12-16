@@ -141,6 +141,24 @@ public final class 设备控制器 {
     /// 每次连上都换一把。密钥协商的共享密钥从它来。
     @ObservationIgnored var 密钥 = CryptoSession()
     /// 连上后、或者一条录音录完后，要把设备上有、本机没有的下载下来。
+    public private(set) var 自动同步开启: Bool
+    @ObservationIgnored private let 同步偏好: UserDefaults?
+    @ObservationIgnored var 自动下载编号: Set<UInt32> = []
+
+    public func 设置自动同步(_ 开启: Bool) {
+        guard 自动同步开启 != 开启 else { return }
+        自动同步开启 = 开启
+        同步偏好?.set(开启, forKey: "Soundcore.自动同步")
+        日志.用户(开启 ? "开启自动同步" : "关闭自动同步")
+        if 开启 {
+            自动同步待办 = true
+            尝试同步()
+        } else {
+            下载队列.removeAll { 自动下载编号.contains($0) }
+            自动下载编号.removeAll()
+        }
+    }
+
     @ObservationIgnored var 自动同步待办 = false
     /// 这两份清单都只在一次连接里报一次。
     @ObservationIgnored var 要报不见了 = false
@@ -184,8 +202,11 @@ public final class 设备控制器 {
     /// 时钟 和 等待 可以换：测试里用假时间，「等 30 秒」一推就过。
     /// 读不了设备台账就抛出来。
     public init(蓝牙: any 蓝牙传输, 录音库: any 录音库, 台账文件: URL, 日志器: 日志器 = .共享,
+                同步偏好: UserDefaults? = nil,
                 时钟: @escaping @Sendable () -> Date = { .now },
                 等待: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) }) throws {
+        self.同步偏好 = 同步偏好
+        self.自动同步开启 = 同步偏好?.object(forKey: "Soundcore.自动同步") as? Bool ?? true
         self.蓝牙 = 蓝牙
         self.录音库 = 录音库
         self.台账文件 = 台账文件
@@ -357,6 +378,7 @@ public final class 设备控制器 {
         清掉等着的回包()
         结束计时()
         下载队列.removeAll()
+        自动下载编号.removeAll()
         同步序号 = 0
         下载因录音停着 = false
         if let 任务 = 正在下载 { 没下载下来(任务.编号, 原因: "连接断开，下载中断") }

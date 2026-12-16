@@ -142,12 +142,12 @@ extension 设备控制器 {
     /// 清单和密钥都到了、没在录、没在下载，就把设备上有、本机没有的排队下载。
     /// 排着的不重复排。录完了再走到这里，排着但没开始的那条就接着下了。
     func 尝试同步() {
-        guard 自动同步待办, 连接状态 == .已连上, 密钥已就绪, 列过清单, !正在列清单,
+        guard 自动同步开启, 自动同步待办, 连接状态 == .已连上, 密钥已就绪, 列过清单, !正在列清单,
               正在下载 == nil else { return }
         // 正在录的时候不抢它的蓝牙，等它停了再同步。待办留着
         guard 录音状态 != .录音中 else { return }
         自动同步待办 = false
-        let 待下 = 设备清单.filter { !$0.已下载 && !$0.没结束 }.map(\.id)
+        let 待下 = 设备清单.filter { !$0.已下载 && !$0.没结束 && !正在存的.contains($0.id) }.map(\.id)
         if 待下.isEmpty {
             if 要报同步结果 {
                 要报同步结果 = false
@@ -156,7 +156,7 @@ extension 设备控制器 {
             return
         }
         日志.常规("自动同步：设备上有 \(待下.count) 条本机没有")
-        for 编号 in 待下 { 排队下载(编号) }
+        for 编号 in 待下 { 排队下载(编号, 自动: true) }
     }
 
     /// 这条现在能不能下载：连着、密钥好了、本机没有、设备上已经结束，也没在排队、下载或存盘。
@@ -178,9 +178,10 @@ extension 设备控制器 {
         排队下载(编号)
     }
 
-    func 排队下载(_ 编号: UInt32) {
+    func 排队下载(_ 编号: UInt32, 自动: Bool = false) {
         guard !下载队列.contains(编号), 正在下载?.编号 != 编号, !正在存的.contains(编号) else { return }
         if 下载队列.isEmpty && 正在下载 == nil { 同步序号 = 0 }
+        if 自动 { 自动下载编号.insert(编号) }
         下载队列.append(编号)
         开始下一条()
     }
@@ -197,6 +198,7 @@ extension 设备控制器 {
         }
         下载因录音停着 = false
         let 编号 = 下载队列.removeFirst()
+        let 自动 = 自动下载编号.remove(编号) != nil
         // 排队期间清单可能变了（这条已经下过，或者开始录了），再核一遍
         guard let 条 = 设备清单.first(where: { $0.id == 编号 }), !条.已下载, !条.没结束 else {
             开始下一条()
@@ -211,11 +213,11 @@ extension 设备控制器 {
             do { _ = try await self.发(Command.pullFile(编号), 名字: "要文件 \(编号)", 超时: 设备控制器.文件超时) }
             catch { self.没下载下来(编号, 原因: "\(error)") }
         }
-        开始看门狗(编号)
+        开始看门狗(编号, 自动: 自动)
     }
 
     /// 盯着正在下的这一条：断了数据多久算传完、多久重要一次、多久判失败。
-    func 开始看门狗(_ 编号: UInt32) {
+    func 开始看门狗(_ 编号: UInt32, 自动: Bool) {
         看门狗 = Task { [weak self] in
             while let self, let 任务 = self.正在下载, 任务.编号 == 编号, !Task.isCancelled {
                 let 静了 = self.时钟().timeIntervalSince(任务.最后动静)
@@ -225,7 +227,10 @@ extension 设备控制器 {
                     self.日志.常规("\(编号) 录音时设备不传了，只收到 \(任务.数据.count * 100 / 任务.预期)%，等录完再下")
                     self.收掉下载()
                     self.同步序号 -= 1
-                    self.下载队列.insert(编号, at: 0)
+                    if !自动 || self.自动同步开启 {
+                        if 自动 { self.自动下载编号.insert(编号) }
+                        self.下载队列.insert(编号, at: 0)
+                    }
                     self.下一条()
                     return
                 }
@@ -286,6 +291,11 @@ extension 设备控制器 {
         if 清单要在下载后刷新 {
             清单要在下载后刷新 = false
             Task { [weak self] in await self?.列清单() }
+        } else if 自动同步开启 && 自动同步待办 {
+            Task { [weak self] in
+                await self?.等待(1.5)
+                self?.尝试同步()
+            }
         }
     }
 

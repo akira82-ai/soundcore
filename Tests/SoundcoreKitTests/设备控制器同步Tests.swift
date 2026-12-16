@@ -139,6 +139,34 @@ private func 清单页旧格式(_ 文件们: [RemoteFile], 当前文件: UInt32 
 
 // MARK: - 下载
 
+@Test @MainActor func 关闭自动同步保留当前下载，完成后重新打开才下载下一条() async throws {
+    try await 设备测试台.用 { 台 in
+        let 蓝牙 = 台.蓝牙, 设备 = 台.设备
+        let 豆 = try await 台.连上并握手([
+            RemoteFile(id: 编号a, durationMs: 2000),
+            RemoteFile(id: 编号b, durationMs: 2000)
+        ])
+        await 等到({ 蓝牙.发出次数(0x1A, 0x07) == 1 }, 说明: "开始自动下载")
+        #expect(设备.下载中?.编号 == 编号b)
+        #expect(设备.下载队列 == [编号a])
+
+        设备.设置自动同步(false)
+        #expect(设备.下载中?.编号 == 编号b)
+        #expect(设备.下载队列.isEmpty)
+        let 文件 = 豆.文件(编号b, 秒: 2)
+        蓝牙.喂(文件.文件头包(会话密钥: 豆.会话密钥))
+        await 几轮()
+        for 序号 in 0..<100 { 蓝牙.喂(文件.切片包(UInt32(序号))) }
+        await 等到({ 台.录音库.已下载的录音()[编号b] != nil }, 说明: "当前录音存好")
+        #expect(设备.下载中 == nil)
+        #expect(蓝牙.发出次数(0x1A, 0x07) == 1)
+
+        设备.设置自动同步(true)
+        await 等到({ 蓝牙.发出次数(0x1A, 0x07) == 2 }, 说明: "恢复自动下载")
+        #expect(设备.下载中?.编号 == 编号a)
+    }
+}
+
 @Test @MainActor func 下载一条加密录音，解密后存成Ogg和WAV，标记从切片里来() async throws {
     try await 设备测试台.用 { 台 in
         let 蓝牙 = 台.蓝牙, 设备 = 台.设备

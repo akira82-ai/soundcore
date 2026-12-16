@@ -2,10 +2,12 @@ import Foundation
 import Security
 
 enum 转录密钥 {
-    private static var 查询: [String: Any] {
+    private static let 服务 = "Soundcore.DeepSeek.ASR"
+
+    static func 查询(服务: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "Soundcore.DeepSeek.ASR",
+            kSecAttrService as String: 服务,
             kSecAttrAccount as String: "api-key"
         ]
     }
@@ -21,27 +23,40 @@ enum 转录密钥 {
     }
 
     static func 已保存() throws -> Bool {
-        let 状态 = SecItemCopyMatching(查询 as CFDictionary, nil)
+        let 状态 = SecItemCopyMatching(查询(服务: 服务) as CFDictionary, nil)
         if 状态 == errSecItemNotFound { return false }
         try 检查(状态)
         return true
     }
 
     static func 读取() throws -> String? {
-        var 条件 = 查询
-        条件[kSecReturnData as String] = true
-        var 内容: CFTypeRef?
-        let 状态 = SecItemCopyMatching(条件 as CFDictionary, &内容)
-        if 状态 == errSecItemNotFound { return nil }
-        try 检查(状态)
-        guard let 数据 = 内容 as? Data, let 密钥 = String(data: 数据, encoding: .utf8) else {
+        guard let 数据 = try 读取数据(服务: 服务) else { return nil }
+        guard let 密钥 = String(data: 数据, encoding: .utf8) else {
             throw 密钥错误(说明: "钥匙串里的转录密钥格式无效")
         }
         return 密钥
     }
 
     static func 保存(_ 密钥: String) throws {
-        let 新值 = [kSecValueData as String: Data(密钥.utf8)]
+        try 保存数据(Data(密钥.utf8), 服务: 服务)
+    }
+
+    static func 读取数据(服务: String) throws -> Data? {
+        var 条件 = 查询(服务: 服务)
+        条件[kSecReturnData as String] = true
+        var 内容: CFTypeRef?
+        let 状态 = SecItemCopyMatching(条件 as CFDictionary, &内容)
+        if 状态 == errSecItemNotFound { return nil }
+        try 检查(状态)
+        guard let 数据 = 内容 as? Data else {
+            throw 密钥错误(说明: "钥匙串配置格式无效")
+        }
+        return 数据
+    }
+
+    static func 保存数据(_ 数据: Data, 服务: String) throws {
+        let 查询 = 查询(服务: 服务)
+        let 新值 = [kSecValueData as String: 数据]
         let 状态 = SecItemUpdate(查询 as CFDictionary, 新值 as CFDictionary)
         if 状态 == errSecItemNotFound {
             let 新项目 = 查询.merging(新值) { _, 新 in 新 }
@@ -54,6 +69,11 @@ enum 转录密钥 {
         } else {
             try 检查(状态)
         }
+    }
+
+    static func 删除(服务: String) throws {
+        let 状态 = SecItemDelete(查询(服务: 服务) as CFDictionary)
+        if 状态 != errSecItemNotFound { try 检查(状态) }
     }
 
     private static func 检查(_ 状态: OSStatus) throws {
