@@ -277,6 +277,7 @@ struct 录音回听: View {
                     }
                 }
             }
+            .zIndex(1)
             if !忙, 有文字稿, let 草稿 {
                 整理预览(键, 草稿: 草稿)
             }
@@ -310,7 +311,17 @@ struct 录音回听: View {
                 Text("新版摘要").font(.headline)
                 Text(摘要).textSelection(.enabled)
             } else {
-                Text("待办变更").font(.headline)
+                HStack(spacing: 8) {
+                    Text("待办变更").font(.headline)
+                    if !增.isEmpty || !减.isEmpty {
+                        Button("全选") {
+                            所选变更 = Set((增 + 减).map(\.id))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityLabel("全选待办变更")
+                    }
+                }
                 ForEach(增) { 变更选择("新增", $0) }
                 ForEach(减) { 变更选择("移除", $0) }
                 if 增.isEmpty && 减.isEmpty { Text("没有待办变更") }
@@ -337,13 +348,46 @@ struct 录音回听: View {
     private var 确认按钮宽度: CGFloat { 112 }
 
     private func 状态说明(_ 说明: String, 出错: Bool = false) -> some View {
-        Image(systemName: "exclamationmark.circle")
-            .font(.system(size: 15))
-            .foregroundStyle(出错 ? 状态错误色 : Color.accentColor)
-            .frame(width: 20, height: 26)
-            .help(说明)
-            .accessibilityLabel(说明)
-            .focusable()
+        状态提示图标(说明: 说明, 颜色: 出错 ? 状态错误色 : Color.accentColor)
+    }
+
+    private struct 状态提示图标: View {
+        let 说明: String
+        let 颜色: Color
+        @State private var 悬停 = false
+        @FocusState private var 聚焦: Bool
+
+        var body: some View {
+            Image(systemName: "exclamationmark.circle")
+                .font(.system(size: 15))
+                .foregroundStyle(颜色)
+                .frame(width: 20, height: 26)
+                .contentShape(Rectangle())
+                .accessibilityLabel(说明)
+                .focusable()
+                .focused($聚焦)
+                .onHover { 悬停 = $0 }
+                .overlay(alignment: .topTrailing) {
+                    if 悬停 || 聚焦 {
+                        Text(说明)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, 5)
+                            .padding(.horizontal, 8)
+                            .frame(idealWidth: 180, maxWidth: 180, alignment: .leading)
+                            .background(alignment: .leading) {
+                                RoundedRectangle(cornerRadius: 5)
+                                    .fill(Color(red: 32 / 255, green: 39 / 255, blue: 53 / 255))
+                            }
+                            .fixedSize(horizontal: true, vertical: true)
+                            .offset(y: 32)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .zIndex(1)
+        }
     }
 
     @ViewBuilder
