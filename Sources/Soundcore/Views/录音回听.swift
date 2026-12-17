@@ -240,31 +240,28 @@ struct 录音回听: View {
 
         return VStack(alignment: .leading, spacing: 10) {
             状态栏 {
-                VStack(alignment: .leading, spacing: 4) {
-                    if 忙 {
-                        HStack(spacing: 6) {
-                            Text(已有 ? "正在重新生成\(内容名)，旧结果仍可用" : "正在\(首次)…")
-                            处理进度()
-                        }
-                    } else if let 错误, 有文字稿 {
-                        Text(已有 ? "更新失败，旧结果仍可用 · \(错误)" : "\(首次)失败 · \(错误)")
-                            .foregroundStyle(状态错误色)
-                    } else if 草稿 != nil, 有文字稿 {
-                        Text(类型 == .摘要 ? "新版摘要待确认" : "新版待办已生成，请确认变更")
-                    } else if !有文字稿 {
+                if 已有 {
+                    录音标签栏(整理: 整理, 键: 键, 打开标签: 打开标签)
+                } else if !忙 && 错误 == nil {
+                    if !有文字稿 {
                         Text("转录完成后才能\(首次)")
-                    } else if 过期 {
-                        Text("此\(内容名)基于旧版文字稿")
-                    } else if 类型 == .待办 && 结果?.待办列表?.isEmpty == true {
-                        Text("未发现待办")
                     } else {
-                        Text(已有 ? "已有\(内容名)，可重新生成" : 当前页签.空状态)
-                    }
-                    if 已有 {
-                        录音标签栏(整理: 整理, 键: 键, 打开标签: 打开标签)
+                        Text(当前页签.空状态)
                     }
                 }
             } 操作: {
+                if 忙 {
+                    Text(已有 ? "正在重新生成…" : "正在\(首次)…")
+                    处理进度()
+                } else if 有文字稿 {
+                    if let 错误 {
+                        状态说明(已有 ? "更新失败，当前\(内容名)仍可用。\(错误)" : 错误, 出错: true)
+                    } else if 草稿 != nil {
+                        状态说明("确认后才会应用新版，当前内容仍可查看。")
+                    } else if 过期 {
+                        状态说明("此\(内容名)基于旧版文字稿")
+                    }
+                }
                 if !忙 {
                     if !有文字稿 {
                         Button("打开文字稿") { 当前页签 = .文字稿 }
@@ -285,6 +282,7 @@ struct 录音回听: View {
             }
             if 类型 == .摘要 { 摘要正文 }
             if 类型 == .待办, let 待办 = 结果?.待办列表 {
+                if 待办.isEmpty { Text("未发现待办").foregroundStyle(次要色) }
                 ForEach(待办) { 条 in
                     Toggle(条.正文, isOn: Binding(get: { 条.完成 }, set: { _ in 整理.切换待办(编号, 条.id) }))
                         .toggleStyle(.checkbox)
@@ -309,17 +307,43 @@ struct 录音回听: View {
 
         return VStack(alignment: .leading, spacing: 6) {
             if 键.类型 == .摘要, let 摘要 = 草稿.内容.摘要 {
-                Text("新版摘要待确认").font(.headline)
+                Text("新版摘要").font(.headline)
                 Text(摘要).textSelection(.enabled)
             } else {
-                Text("待办变更待确认").font(.headline)
+                Text("待办变更").font(.headline)
                 ForEach(增) { 变更选择("新增", $0) }
                 ForEach(减) { 变更选择("移除", $0) }
                 if 增.isEmpty && 减.isEmpty { Text("没有待办变更") }
             }
         }
-        .padding(8)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(.background, in: RoundedRectangle(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(边线色) }
+        .overlay(alignment: .topTrailing) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(.background)
+                .overlay(alignment: .top) { 边线色.frame(height: 1) }
+                .overlay(alignment: .leading) { 边线色.frame(width: 1) }
+                .frame(width: 8, height: 8)
+                .rotationEffect(.degrees(45))
+                .padding(.trailing, 6 + 确认按钮宽度 / 2 - 4)
+                .offset(y: -4)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var 确认按钮宽度: CGFloat { 112 }
+
+    private func 状态说明(_ 说明: String, 出错: Bool = false) -> some View {
+        Image(systemName: "exclamationmark.circle")
+            .font(.system(size: 15))
+            .foregroundStyle(出错 ? 状态错误色 : Color.accentColor)
+            .frame(width: 20, height: 26)
+            .help(说明)
+            .accessibilityLabel(说明)
+            .focusable()
     }
 
     @ViewBuilder
@@ -331,10 +355,14 @@ struct 录音回听: View {
             guard 键.类型 != .摘要 || 自动保存摘要() else { return }
             整理.保留(键, 稿: 稿)
         }
-        Button(键.类型 == .摘要 ? "替换摘要" : 无变更 ? "确认无变更" : "应用所选变更") {
+        Button {
             guard 键.类型 != .摘要 || 自动保存摘要() else { return }
             整理.确认(键, 稿: 稿, 选中: 所选变更)
+        } label: {
+            Text(键.类型 == .摘要 ? "替换摘要" : 无变更 ? "确认无变更" : "应用所选变更")
+                .frame(width: 确认按钮宽度 - 16)
         }
+        .buttonStyle(状态栏按钮样式(主操作: true))
         .disabled(键.类型 == .待办 && !无变更 && 所选变更.isEmpty)
     }
 
@@ -547,16 +575,17 @@ struct 录音回听: View {
     }
 
     private struct 状态栏按钮样式: ButtonStyle {
+        var 主操作 = false
         @Environment(\.isEnabled) private var 可用
 
         func makeBody(configuration: Configuration) -> some View {
             let 边框 = RoundedRectangle(cornerRadius: 6)
             configuration.label
                 .font(.system(size: 13))
-                .foregroundStyle(Color(red: 32 / 255, green: 39 / 255, blue: 53 / 255))
+                .foregroundStyle(主操作 ? Color.white : Color(red: 32 / 255, green: 39 / 255, blue: 53 / 255))
                 .padding(.horizontal, 8)
                 .frame(minHeight: 28)
-                .background(Color.white.opacity(configuration.isPressed ? 0.6 : 1), in: 边框)
+                .background((主操作 ? Color.accentColor : Color.white).opacity(configuration.isPressed ? 0.6 : 1), in: 边框)
                 .overlay { 边框.strokeBorder(Color(red: 224 / 255, green: 229 / 255, blue: 237 / 255)) }
                 .opacity(可用 ? 1 : 0.5)
         }
