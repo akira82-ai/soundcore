@@ -311,13 +311,14 @@ struct 录音回听: View {
                 Text("新版摘要").font(.headline)
                 Text(摘要).textSelection(.enabled)
             } else {
-                HStack(spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("待办变更").font(.headline)
                     if !增.isEmpty || !减.isEmpty {
                         Button("全选") {
                             所选变更 = Set((增 + 减).map(\.id))
                         }
                         .buttonStyle(.plain)
+                        .font(.system(size: 12))
                         .foregroundStyle(Color.accentColor)
                         .accessibilityLabel("全选待办变更")
                     }
