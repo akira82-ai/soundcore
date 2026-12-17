@@ -43,7 +43,7 @@ public final class 转录控制器 {
     }
 
     public enum 状态: Equatable {
-        case 转录中, 暂停, 失败(String)
+        case 转录中, 失败(String)
     }
 
     public private(set) var 文字稿列表: [UInt32: 文字稿] = [:]
@@ -85,7 +85,7 @@ public final class 转录控制器 {
                 文字稿列表[编号] = try JSONDecoder().decode(文字稿.self, from: Data(contentsOf: 文件))
             } else if 名称.hasSuffix(".转录"), let 编号 = UInt32(名称.dropLast(3)) {
                 任务列表[编号] = try JSONDecoder().decode(文字稿.self, from: Data(contentsOf: 文件))
-                状态列表[编号] = .暂停
+                状态列表[编号] = .失败("上次转录未完成")
             }
         }
     }
@@ -132,14 +132,10 @@ public final class 转录控制器 {
                 状态列表[编号] = nil
                 记录(工作.有文字 ? "转录完成，已保存文字稿" : "请求完成，未识别到文字", 编号: 编号)
             } catch {
-                记录(Task.isCancelled ? "转录已暂停" : "转录失败 · \(error.localizedDescription)", 编号: 编号)
-                状态列表[编号] = Task.isCancelled ? .暂停 : .失败(error.localizedDescription)
+                记录("转录失败 · \(error.localizedDescription)", 编号: 编号)
+                状态列表[编号] = .失败(error.localizedDescription)
             }
         }
-    }
-
-    public func 暂停(编号: UInt32) {
-        执行中[编号]?.cancel()
     }
 
     public func 编辑(编号: UInt32, 段落: Int, 文字: String) throws {

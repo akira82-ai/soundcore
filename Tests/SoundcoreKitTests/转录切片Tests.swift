@@ -54,3 +54,22 @@ import Testing
     let 空稿 = 转录控制器.文字稿(采样率: 16000, 段落列表: [段落[1]])
     #expect(空稿.就近文字段落帧(秒数: 80) == nil)
 }
+
+@Test @MainActor func 重启后保留旧稿和未完成转录的分段() throws {
+    let 目录 = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: 目录, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: 目录) }
+
+    let 旧段 = 转录控制器.段落(开始帧: 0, 结束帧: 16000, 文字: "旧稿")
+    let 保存段 = 转录控制器.段落(开始帧: 0, 结束帧: 16000, 文字: "已保存的新段")
+    let 待转录段 = 转录控制器.段落(开始帧: 16000, 结束帧: 32000, 文字: nil)
+    let 旧稿 = 转录控制器.文字稿(采样率: 16000, 段落列表: [旧段])
+    let 未完成任务 = 转录控制器.文字稿(采样率: 16000, 段落列表: [保存段, 待转录段])
+    try JSONEncoder().encode(旧稿).write(to: 目录.appendingPathComponent("1.json"))
+    try JSONEncoder().encode(未完成任务).write(to: 目录.appendingPathComponent("1.转录.json"))
+
+    let 转录 = try 转录控制器(目录: 目录)
+    #expect(转录.状态列表[1] == .失败("上次转录未完成"))
+    #expect(转录.文字稿列表[1]?.段落列表.map(\.文字) == ["旧稿"])
+    #expect(转录.任务列表[1]?.段落列表.map(\.文字) == ["已保存的新段", nil])
+}

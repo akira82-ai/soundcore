@@ -234,43 +234,57 @@ struct 录音回听: View {
         let 结果 = 整理.结果列表[编号]
         let 其他: 整理控制器.类型 = 类型 == .摘要 ? .待办 : .摘要
         let 首次 = 类型 == .摘要 ? "生成摘要" : "提取待办"
-        let 重做 = 类型 == .摘要 ? "重新生成摘要" : "重新提取待办"
+        let 内容名 = 类型.rawValue
+        let 错误 = 整理.错误[键]
+        let 有文字稿 = 稿?.有文字 == true
 
         return VStack(alignment: .leading, spacing: 10) {
-            if 过期 && 草稿 == nil {
-                异常提示("此\(类型.rawValue)基于旧版文字稿")
-            }
-            if let 错误 = 整理.错误[键] {
-                异常提示(已有 ? "\(错误) · 当前结果仍可用" : 错误)
-            }
             if 忙 {
-                ProgressView("正在处理\(类型.rawValue)…").controlSize(.small)
-            } else if 稿?.有文字 != true {
-                Button("打开文字稿") { 当前页签 = .文字稿 }
-            } else if let 草稿 {
-                整理预览(键, 草稿: 草稿, 稿: 稿)
-            } else {
-                HStack {
-                    if 已有 {
-                        录音标签栏(整理: 整理, 键: 键, 打开标签: 打开标签)
+                状态栏 {
+                    ProgressView(已有 ? "正在重新生成\(内容名)，旧结果仍可用" : "正在\(首次)…")
+                        .controlSize(.small)
+                }
+            } else if let 草稿, 有文字稿 {
+                状态栏 {
+                    if let 错误 {
+                        Text(错误).foregroundStyle(.red)
                     } else {
-                        Text(当前页签.空状态).foregroundStyle(次要色)
+                        Text("新版\(内容名)已生成，请确认")
+                    }
+                }
+                整理预览(键, 草稿: 草稿, 稿: 稿)
+            } else if !有文字稿 {
+                状态栏 {
+                    Text("转录完成后才能\(首次)")
+                    Spacer()
+                    Button("打开文字稿") { 当前页签 = .文字稿 }
+                }
+            } else {
+                状态栏 {
+                    if let 错误 {
+                        Text(已有 ? "更新失败，旧结果仍可用 · \(错误)" : "\(首次)失败 · \(错误)")
+                            .foregroundStyle(.red)
+                    } else if 过期 {
+                        Text("此\(内容名)基于旧版文字稿")
+                    } else if 类型 == .待办 && 结果?.待办列表?.isEmpty == true {
+                        Text("未发现待办")
+                    } else {
+                        Text(已有 ? "已有\(内容名)" : 当前页签.空状态)
                     }
                     Spacer()
-                    Button(整理.错误[键] == nil ? (过期 ? "重新生成" : 已有 ? 重做 : 首次)
-                           : (过期 || 类型 == .摘要 ? "重试生成" : "重试提取")) {
+                    Button(错误 == nil ? (已有 ? "重新生成" : 首次)
+                           : (已有 || 类型 == .摘要 ? "重试生成" : "重试提取")) {
                         guard 类型 != .摘要 || 自动保存摘要() else { return }
                         所选变更.removeAll()
                         Task { await 整理.生成(键, 转录: 转录) }
                     }
                 }
             }
-            if 已有 && (忙 || 稿?.有文字 != true || 草稿 != nil) {
+            if 已有 {
                 录音标签栏(整理: 整理, 键: 键, 打开标签: 打开标签)
             }
             if 类型 == .摘要 { 摘要正文 }
             if 类型 == .待办, let 待办 = 结果?.待办列表 {
-                if 待办.isEmpty { Text("未发现待办").foregroundStyle(次要色) }
                 ForEach(待办) { 条 in
                     Toggle(条.正文, isOn: Binding(get: { 条.完成 }, set: { _ in 整理.切换待办(编号, 条.id) }))
                         .toggleStyle(.checkbox)
@@ -333,15 +347,7 @@ struct 录音回听: View {
         let 稿 = 转录.文字稿列表[编号]
         let 工作 = 转录.任务列表[编号]
         return VStack(alignment: .leading, spacing: 10) {
-            if case let .失败(原因) = 转录.状态列表[编号] {
-                异常提示("转录失败 · \(原因)") { 转录按钮("重试转录") }
-            } else if !转录.已配置密钥 {
-                异常提示("尚未配置转录") { 转录按钮("配置转录") }
-            } else if let 稿, !稿.有文字, 转录.状态列表[编号] == nil {
-                异常提示("未识别到文字") { 转录按钮("重新转录") }
-            } else {
-                转录状态栏(稿: 稿, 工作: 工作)
-            }
+            转录状态栏(稿: 稿, 工作: 工作)
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("转录请求过程").font(.footnote.weight(.semibold))
@@ -461,27 +467,40 @@ struct 录音回听: View {
     }
 
     private func 转录状态栏(稿: 转录控制器.文字稿?, 工作: 转录控制器.文字稿?) -> some View {
-        HStack {
+        let 有旧稿 = 稿?.有文字 == true
+        return 状态栏 {
             switch 转录.状态列表[编号] {
             case .转录中:
-                Text("正在转录")
+                Text(有旧稿 ? "正在重新转录，当前文字稿仍可用" : "正在转录")
                 ProgressView(value: 工作?.进度 ?? 0)
+                    .accessibilityLabel("转录进度")
                 Text((工作?.进度 ?? 0).formatted(.percent.precision(.fractionLength(0))))
-                Button("暂停") { 转录.暂停(编号: 编号) }
-            case .暂停:
-                Text("转录已暂停")
+            case let .失败(原因):
+                Text(有旧稿 ? "重转未完成，当前文字稿仍可用 · \(原因)" : "转录未完成 · \(原因)")
+                    .foregroundStyle(.red)
                 Spacer()
-                转录按钮("继续转录")
-            case .失败: EmptyView()
+                转录按钮("重试转录")
             case nil:
-                if 稿 == nil { Text("还没有文字稿") }
+                if !转录.已配置密钥 {
+                    Text("尚未配置转录")
+                } else if 有旧稿 {
+                    Text("已有文字稿")
+                } else {
+                    Text(稿 == nil ? "还没有文字稿" : "这次转录没有识别出文字")
+                }
                 Spacer()
                 转录按钮(稿 == nil ? "开始转录" : "重新转录")
             }
         }
-        .font(.footnote)
-        .padding(8)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func 状态栏<内容: View>(@ViewBuilder _ 内容视图: () -> 内容) -> some View {
+        HStack(alignment: .center, spacing: 8, content: 内容视图)
+            .font(.footnote)
+            .foregroundStyle(次要色)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
     }
 
     private func 转录按钮(_ 标题: String) -> some View {
