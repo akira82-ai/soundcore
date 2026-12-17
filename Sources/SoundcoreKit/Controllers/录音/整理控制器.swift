@@ -63,6 +63,7 @@ public final class 整理控制器 {
         self.请求 = 请求
         self.请求标题 = 请求标题
         try FileManager.default.createDirectory(at: 目录, withIntermediateDirectories: true)
+        try 完成待写标签删除()
         for 文件 in try FileManager.default.contentsOfDirectory(at: 目录, includingPropertiesForKeys: nil)
         where 文件.pathExtension == "json" {
             guard let 编号 = UInt32(文件.deletingPathExtension().lastPathComponent) else { continue }
@@ -209,6 +210,60 @@ public final class 整理控制器 {
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
     }
 
+    public func 标签关联计数(录音编号: Set<UInt32>) -> [String: Int] {
+        var 计数: [String: Int] = [:]
+        for (编号, 结果) in 结果列表 where 录音编号.contains(编号) {
+            for 标签组 in [结果.摘要 != nil ? 结果.摘要标签 : nil, 结果.待办列表 != nil ? 结果.待办标签 : nil] {
+                for 标识 in Set((标签组 ?? []).map(标签标识)) {
+                    计数[标识, default: 0] += 1
+                }
+            }
+        }
+        return 计数
+    }
+
+    public func 含标签的内容数(_ 名称: Set<String>) -> Int {
+        let 标识 = Set(名称.map(标签标识))
+        return 结果列表.values.reduce(0) { 数量, 结果 in
+            整理控制器.类型.allCases.reduce(数量) { 数量, 类型 in
+                let 标签 = 类型 == .摘要 ? 结果.摘要标签 : 结果.待办标签
+                return (标签 ?? []).contains { 标识.contains(标签标识($0)) } ? 数量 + 1 : 数量
+            }
+        }
+    }
+
+    public func 删除标签(_ 名称: Set<String>) throws {
+        try 完成待写标签删除()
+        let 标识 = Set(名称.map(标签标识))
+        func 保留(_ 标签: [String]?) -> [String]? {
+            标签?.filter { !标识.contains(标签标识($0)) }
+        }
+        var 变更: [UInt32: 结果] = [:]
+        for (编号, 原结果) in 结果列表 {
+            var 更新 = 原结果
+            更新.摘要标签 = 保留(更新.摘要标签)
+            更新.待办标签 = 保留(更新.待办标签)
+            更新.创建过的标签 = 保留(更新.创建过的标签)
+            if 更新 != 原结果 { 变更[编号] = 更新 }
+        }
+        guard !变更.isEmpty else { return }
+        // 先原子写入整批变更，重启或下次写入时可重放未完成的落盘。
+        try JSONEncoder().encode(变更).write(to: 标签删除记录, options: .atomic)
+        结果列表.merge(变更) { _, 新值 in 新值 }
+        try 完成待写标签删除()
+    }
+
+    private var 标签删除记录: URL { 目录.appendingPathComponent("pending-tag-deletion.json") }
+
+    private func 完成待写标签删除() throws {
+        let 数据: Data
+        do { 数据 = try Data(contentsOf: 标签删除记录) }
+        catch let 错误 as CocoaError where 错误.code == .fileReadNoSuchFile { return }
+        let 变更 = try JSONDecoder().decode([UInt32: 结果].self, from: 数据)
+        for (编号, 结果) in 变更 { try 写入(结果, 编号: 编号) }
+        try FileManager.default.removeItem(at: 标签删除记录)
+    }
+
     public func 标签(_ 键: 键) -> [String] {
         let 结果 = 结果列表[键.编号]
         return (键.类型 == .摘要 ? 结果?.摘要标签 : 结果?.待办标签) ?? []
@@ -254,6 +309,7 @@ public final class 整理控制器 {
     func 正在处理(_ 编号: UInt32) -> Bool { 处理中.contains { $0.编号 == 编号 } }
 
     func 清除内容(_ 编号: UInt32) throws {
+        try 完成待写标签删除()
         try 清除录音文件(目录.appendingPathComponent("\(编号).json"))
         取消标题建议(编号: 编号)
         标题建议列表[编号] = nil
@@ -265,8 +321,13 @@ public final class 整理控制器 {
     }
 
     private func 保存(_ 结果: 结果, 编号: UInt32) throws {
-        try JSONEncoder().encode(结果).write(to: 目录.appendingPathComponent("\(编号).json"), options: .atomic)
+        try 完成待写标签删除()
+        try 写入(结果, 编号: 编号)
         结果列表[编号] = 结果
+    }
+
+    private func 写入(_ 结果: 结果, 编号: UInt32) throws {
+        try JSONEncoder().encode(结果).write(to: 目录.appendingPathComponent("\(编号).json"), options: .atomic)
     }
 
     private func 来源(_ 稿: 转录控制器.文字稿) -> String {

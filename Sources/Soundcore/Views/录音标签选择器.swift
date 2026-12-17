@@ -16,20 +16,25 @@ struct 录音标签选择器: View {
 
     var body: some View {
         let 已选 = Set(整理.标签(键))
+        let 已选标识 = Set(已选.map(整理.标签标识))
         let 输入标识 = 整理.标签标识(搜索)
         let 目录 = 整理.标签目录
         let 匹配 = 目录.filter { 输入标识.isEmpty || 整理.标签标识($0).contains(输入标识) }
-        let 选项 = 匹配.filter { 已选.contains($0) } + 匹配.filter { !已选.contains($0) }
+        let 选项 = 匹配.filter { 已选标识.contains(整理.标签标识($0)) }
+            + 匹配.filter { !已选标识.contains(整理.标签标识($0)) }
         let 同名 = 目录.first { 整理.标签标识($0) == 输入标识 }
         let 新建 = !输入.isEmpty && 输入.count <= 5 && 同名 == nil
         let 可选 = 选项 + (新建 ? [输入] : [])
-        let 已选标识 = Set(已选.map(整理.标签标识))
         let 可用建议 = 建议.filter { !已选标识.contains(整理.标签标识($0)) }
 
         VStack(alignment: .leading, spacing: 8) {
             Text("管理\(键.类型.rawValue)标签").font(.headline)
             HStack {
                 TextField("搜索或新建标签", text: $搜索)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 8)
+                    .frame(height: 34)
+                    .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.quaternary).allowsHitTesting(false) }
                     .focused($搜索聚焦)
                     .onChange(of: 搜索) { 高亮 = nil }
                     .onSubmit {
@@ -37,18 +42,34 @@ struct 录音标签选择器: View {
                     }
                     .onKeyPress(.downArrow) { 移动(1, 可选); return .handled }
                     .onKeyPress(.upArrow) { 移动(-1, 可选); return .handled }
-                Button("✦ AI 推荐") { 显示建议.toggle() }
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(选项, id: \.self) { 名称 in
-                        选项行(名称, 标题: "# \(名称)", 尾部: 已选.contains(名称) ? "✓ 已添加" : "添加")
-                            .accessibilityAddTraits(已选.contains(名称) ? .isSelected : [])
-                    }
-                    if 新建 { 选项行(输入, 标题: "＋ 新建并添加「\(输入)」", 尾部: "") }
+                Button { 显示建议.toggle() } label: {
+                    Text("✦ AI 推荐")
+                        .padding(.horizontal, 9)
+                        .frame(height: 34)
+                        .background(Color.accentColor.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.quaternary).allowsHitTesting(false) }
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.accentColor)
             }
-            .frame(maxHeight: 160)
+            ScrollViewReader { 代理 in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 3) {
+                        Color.clear.frame(height: 0).id("标签选择器顶部").accessibilityHidden(true)
+                        ForEach(选项, id: \.self) { 名称 in
+                            let 已添加 = 已选标识.contains(整理.标签标识(名称))
+                            选项行(名称, 标题: 名称, 尾部: 已添加 ? "✓ 已添加" : "添加")
+                                .accessibilityAddTraits(已添加 ? .isSelected : [])
+                        }
+                        if 新建 { 选项行(输入, 标题: "＋ 新建并添加「\(输入)」", 尾部: "").id(输入) }
+                    }
+                }
+                .onChange(of: 高亮) { _, 当前 in
+                    if let 当前 { 代理.scrollTo(当前) }
+                }
+                .onChange(of: 搜索) { 代理.scrollTo("标签选择器顶部", anchor: .top) }
+            }
+            .frame(maxHeight: 225)
             if 显示建议 {
                 Text("AI 建议").font(.caption).foregroundStyle(.secondary)
                 if 建议中 { ProgressView().controlSize(.small) }

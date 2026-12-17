@@ -110,3 +110,42 @@ import Testing
     #expect(整理.标题建议列表[1] == nil)
     #expect(整理.标题建议列表[2] == .失败("模拟失败"))
 }
+
+@Test @MainActor func 批量删除标签跨录音落盘并保留内容() async throws {
+    let 目录 = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: 目录) }
+    let 文字稿目录 = 目录.appendingPathComponent("稿")
+    let 整理目录 = 目录.appendingPathComponent("整理")
+    try FileManager.default.createDirectory(at: 文字稿目录, withIntermediateDirectories: true)
+    let 稿 = 转录控制器.文字稿(采样率: 1, 段落列表: [.init(开始帧: 0, 结束帧: 1, 文字: "原稿")])
+    for 编号 in [1, 2] {
+        try JSONEncoder().encode(稿).write(to: 文字稿目录.appendingPathComponent("\(编号).json"))
+    }
+    let 转录 = try 转录控制器(目录: 文字稿目录)
+    let 整理 = try 整理控制器(目录: 整理目录) { 正文, _ in
+        .init(摘要: 正文, 待办列表: ["发邮件"])
+    }
+    let 摘要 = 整理控制器.键(1, .摘要)
+    let 待办 = 整理控制器.键(1, .待办)
+    let 回收站摘要 = 整理控制器.键(2, .摘要)
+    for 键 in [摘要, 待办, 回收站摘要] {
+        await 整理.生成(键, 转录: 转录)
+        try 整理.切换标签("ＡＢ", 于: 键)
+    }
+    try 整理.切换标签("空标签", 于: 摘要)
+    try 整理.切换标签("空标签", 于: 摘要)
+    try 整理.切换标签("保留", 于: 摘要)
+    let 原待办 = 整理.结果列表[1]?.待办列表
+    #expect(整理.标签关联计数(录音编号: [1]) == ["ab": 2, "保留": 1])
+    #expect(整理.含标签的内容数(["ab", "保留"]) == 3)
+
+    try 整理.删除标签(["ab", "空标签"])
+
+    let 重开 = try 整理控制器(目录: 整理目录)
+    #expect(重开.标签目录 == ["保留"])
+    #expect(重开.标签(摘要) == ["保留"])
+    #expect(重开.标签(待办).isEmpty)
+    #expect(重开.标签(回收站摘要).isEmpty)
+    #expect(重开.结果列表[1]?.待办列表 == 原待办)
+    #expect(重开.结果列表[2]?.摘要 == "原稿")
+}
