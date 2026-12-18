@@ -46,3 +46,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+摘要文稿编辑器
+--------------
+摘要页使用 Milkdown Crepe 7.25.0（https://github.com/Milkdown/milkdown）。
+Scripts/summary-editor.js 为打包入口，沿用录音匣 v12.7.0 原型的工具栏和表格模块。
+在安装 @milkdown/crepe 7.25.0 和 esbuild 0.28.2 的工作目录运行：
+  esbuild summary-editor.js --bundle --minify --format=iife --legal-comments=linked --outfile=crepe.js
+将生成的 JS、CSS 和通知文件放入 Sources/Soundcore/Resources/摘要编辑器/。
+编辑器及打包依赖的许可证随资源一起分发，见同目录的 licenses.txt 和 crepe.js.LEGAL.txt。

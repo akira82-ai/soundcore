@@ -41,7 +41,6 @@ struct 录音回听: View {
     @State private var 所选变更: Set<UUID> = []
     @State private var 编辑错误: String?
     @FocusState private var 聚焦段落: Int?
-    @FocusState private var 聚焦摘要: Bool
     @State private var 摘要草稿: String?
     @State private var 摘要来源稿: 转录控制器.文字稿?
     @State private var 摘要保存错误: String?
@@ -138,9 +137,6 @@ struct 录音回听: View {
             if 旧页 == .摘要 { 自动保存摘要() }
             所选变更.removeAll()
         }
-        .onChange(of: 聚焦摘要) { _, 已聚焦 in
-            if !已聚焦 { 自动保存摘要() }
-        }
         .onChange(of: 搜索定位序号) { 定位命中() }
         .onChange(of: 聚焦段落) { _, 新段落 in
             if 编辑索引 != 新段落, 自动保存正文() { 编辑索引 = nil }
@@ -184,17 +180,14 @@ struct 录音回听: View {
 
     private var 摘要正文: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField("输入摘要，自动保存", text: Binding(
-                get: { 摘要草稿 ?? 整理.结果列表[编号]?.摘要 ?? "" },
-                set: { 文字 in
+            摘要编辑器(
+                正文: 摘要草稿 ?? 整理.结果列表[编号]?.摘要 ?? "",
+                编辑: { 文字 in
                     if 摘要草稿 == nil { 摘要来源稿 = 转录.文字稿列表[编号] }
                     摘要草稿 = 文字
-                }
-            ), axis: .vertical)
-            .textFieldStyle(.plain)
-            .focused($聚焦摘要)
-            .accessibilityLabel("摘要正文")
-            .fixedSize(horizontal: false, vertical: true)
+                },
+                失焦: { 自动保存摘要() }
+            )
             if let 摘要保存错误 {
                 异常提示("摘要自动保存失败 · \(摘要保存错误)") {
                     Button("重试") { 自动保存摘要() }
@@ -309,7 +302,7 @@ struct 录音回听: View {
         return VStack(alignment: .leading, spacing: 6) {
             if 键.类型 == .摘要, let 摘要 = 草稿.内容.摘要 {
                 Text("新版摘要").font(.headline)
-                Text(摘要).textSelection(.enabled)
+                摘要编辑器(正文: 摘要)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("待办变更").font(.headline)

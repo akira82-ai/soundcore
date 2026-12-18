@@ -1,0 +1,47 @@
+:root {
+    color-scheme: light dark;
+    font: 14px -apple-system, sans-serif;
+    color: CanvasText;
+}
+body { margin: 0; background: transparent; }
+main { display: flow-root; }
+.milkdown { background: transparent; color: CanvasText; }
+.milkdown .ProseMirror { padding: 1px; outline: none; font-size: 14px; line-height: 1.65; }
+.milkdown .ProseMirror > :first-child { margin-top: 0; }
+.milkdown .ProseMirror > :last-child { margin-bottom: 0; }
+.milkdown .ProseMirror h1, .milkdown .ProseMirror h2 { font-size: 19px; }
+.milkdown .ProseMirror h3 { font-size: 16px; }
+.milkdown .ProseMirror td, .milkdown .ProseMirror th { overflow-wrap: anywhere; }
+.milkdown .ProseMirror table.children { width: 100%; table-layout: fixed; }
+.milkdown .ProseMirror .table-wrapper { overflow-x: auto; }
+.milkdown .ProseMirror[contenteditable=false] .handle { display: none; }
+.ProseMirror[data-placeholder]:has(> p:only-child > br.ProseMirror-trailingBreak:only-child)::before {
+    content: attr(data-placeholder);
+    position: absolute;
+    color: GrayText;
+    pointer-events: none;
+}
+figure { margin: 14px 0; padding: 12px 16px; border: 1px solid color-mix(in srgb, CanvasText 16%, transparent); border-radius: 8px; }
+figure ul { list-style: none; margin: 0; padding: 0; }
+figure ul ul { border-inline-start: 1px solid color-mix(in srgb, CanvasText 26%, transparent); margin-inline-start: 6px; padding-inline-start: 16px; }
+figure li { position: relative; padding: 4px 0; overflow-wrap: anywhere; }
+figure ul ul > li::before { content: ""; position: absolute; inset-inline-start: -16px; top: 14px; width: 12px; border-top: 1px solid color-mix(in srgb, CanvasText 26%, transparent); }
+figure > ul > li > span { font-weight: 600; }
+@media (prefers-color-scheme: dark) {
+    .milkdown {
+        --crepe-color-background: Canvas;
+        --crepe-color-on-background: CanvasText;
+        --crepe-color-surface: #292929;
+        --crepe-color-surface-low: #323232;
+        --crepe-color-on-surface: CanvasText;
+        --crepe-color-on-surface-variant: #c5c5c5;
+        --crepe-color-outline: #666;
+        --crepe-color-primary: #c4d7fb;
+        --crepe-color-secondary: #43516b;
+        --crepe-color-on-secondary: #fff;
+        --crepe-color-hover: #3b3b3b;
+        --crepe-color-selected: #474747;
+        --crepe-color-inline-area: #555;
+        --crepe-color-inline-code: #ffa5a0;
+    }
+}

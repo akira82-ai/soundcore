@@ -11,7 +11,7 @@ let package = Package(
     targets: [
         .target(name: "BeanKit", exclude: ["PROTOCOL.md"]),
         .target(name: "SoundcoreKit", dependencies: ["BeanKit"]),
-        .executableTarget(name: "Soundcore", dependencies: ["SoundcoreKit"], resources: [.process("Resources")]),
+        .executableTarget(name: "Soundcore", dependencies: ["SoundcoreKit"], resources: [.process("Resources/录音豆本体.png"), .process("Resources/录音豆充电仓.png"), .copy("Resources/摘要编辑器")]),
         .testTarget(name: "BeanKitTests", dependencies: ["BeanKit"]),
         .testTarget(name: "SoundcoreKitTests", dependencies: ["SoundcoreKit"]),
     ]

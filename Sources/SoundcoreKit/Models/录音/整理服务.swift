@@ -22,7 +22,7 @@ enum 整理服务 {
 
     static func 生成(_ 正文: String, 类型: 整理控制器.类型) async throws -> 产出 {
         let 指令 = 类型 == .摘要
-            ? "用中文概括录音内容，返回 JSON 对象，唯一字段 summary 是非空字符串。"
+            ? 摘要指令
             : "提取录音中明确的行动事项，返回 JSON 对象，唯一字段 tasks 是字符串数组。没有待办时返回空数组。"
         let 内容 = try await 请求JSON(正文, 指令: 指令)
         struct 内容结构: Decodable { let summary: String?; let tasks: [String]? }
@@ -38,6 +38,19 @@ enum 整理服务 {
         return 产出(摘要: nil, 待办列表: 待办.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && 已见.insert($0).inserted })
     }
+
+    private static let 摘要指令 = """
+        把文字稿整理成一篇可独立阅读的中文文稿。输出 JSON 对象，唯一字段 summary 为非空 Markdown 字符串。
+        开篇直接交代最重要的结论、进展或主旨，用一小段说明读者必须先知道的事。
+        有展开价值时，用清楚的小标题和短段落组织正文。按主题、因果或实际决策顺序重排，合并重复，删去口头赘语。
+        篇幅随信息量调整。简单录音几句话即可，复杂录音保留理解结论所需的背景、理由、例外和重要例子。
+        准确保留关键人名、数字、单位、日期、决定、分歧、条件和未决事项。文字稿未交代的内容不得补造。
+        可以揭示分散线索之间有依据的关系，标为「洞察」并交代依据。明确区分事实、当事人观点和推断。
+        并列比较或多项共用字段时，可用 Markdown 表格。仅在原文有清晰层级且画图更易懂时，
+        可用一个独立的 tree 围栏代码块画层级图：单一根节点，各行用「- 」开头，每下一级加两个空格，最多五层。
+        图中只写简短节点名。没有适合的关系时省略图，没有适合的对比时省略表。
+        不输出目录、回听时间戳、链接、图片、HTML 或其他代码块。
+        """
 
     static func 推荐标签(_ 正文: String, 已有: [String]) async throws -> [String] {
         struct 输入: Encodable { let 正文: String; let 已有标签: [String] }
