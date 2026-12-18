@@ -7,9 +7,14 @@ struct 整理错误: LocalizedError {
 }
 
 enum 整理服务 {
-    struct 产出: Decodable {
+    struct 事项: Decodable, Sendable {
+        let category: 整理控制器.事项类别
+        let text: String
+    }
+
+    struct 产出 {
         let 摘要: String?
-        let 待办列表: [String]
+        let 待办列表: [事项]
     }
 
     private struct 响应: Decodable {
@@ -21,23 +26,43 @@ enum 整理服务 {
     }
 
     static func 生成(_ 正文: String, 类型: 整理控制器.类型) async throws -> 产出 {
-        let 指令 = 类型 == .摘要
-            ? 摘要指令
-            : "提取录音中明确的行动事项，返回 JSON 对象，唯一字段 tasks 是字符串数组。没有待办时返回空数组。"
-        let 内容 = try await 请求JSON(正文, 指令: 指令)
-        struct 内容结构: Decodable { let summary: String?; let tasks: [String]? }
-        let 解析 = try JSONDecoder().decode(内容结构.self, from: Data(内容.utf8))
+        let 内容 = try await 请求JSON(正文, 指令: 类型 == .摘要 ? 摘要指令 : 关键事项指令)
         if 类型 == .摘要 {
+            struct 回复: Decodable { let summary: String? }
+            let 解析 = try JSONDecoder().decode(回复.self, from: Data(内容.utf8))
             guard let 摘要 = 解析.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !摘要.isEmpty else {
                 throw 整理错误("整理服务没有返回摘要")
             }
             return 产出(摘要: 摘要, 待办列表: [])
         }
-        guard let 待办 = 解析.tasks else { throw 整理错误("整理服务没有返回待办列表") }
-        var 已见: Set<String> = []
-        return 产出(摘要: nil, 待办列表: 待办.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty && 已见.insert($0).inserted })
+        return 产出(摘要: nil, 待办列表: try 解析关键事项(内容))
     }
+
+    static func 解析关键事项(_ 内容: String) throws -> [事项] {
+        struct 回复: Decodable { let items: [事项] }
+        let 回复内容 = try JSONDecoder().decode(回复.self, from: Data(内容.utf8))
+        var 已见: Set<String> = []
+        return try 回复内容.items.compactMap { 条 in
+            let 正文 = 条.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !正文.isEmpty else { throw 整理错误("整理服务返回了空白关键事项") }
+            return 已见.insert(正文).inserted ? 事项(category: 条.category, text: 正文) : nil
+        }
+    }
+
+    private static let 关键事项指令 = """
+        从录音文字稿中提取最值得用户事后确认的关键事项。仅保留遗漏后可能导致漏做、做错，或影响后续判断的内容。
+
+        将每条归入一类：
+        - 行动：明确答应、被要求或约定要做的事。写清动作和交付结果。负责人、期限、交付对象在原文明确时一并保留。
+        - 决定与约束：已经确定的决定、边界或必须遵守的条件。保留关键数字、适用范围和例外。
+        - 未决问题：仍需回答、验证或拍板，且会影响后续推进的问题。原文明确说了要等什么信息时，一并写出。
+
+        以谈话最后确认的说法为准。合并重复事项，区分提议与决定、意向与承诺。省略背景介绍、讨论过程和已解决的问题。原文没说的信息留空，不补写。
+
+        每条只写一件事，脱离上下文也能读懂。宁缺毋滥，不凑条数。按原文出现顺序返回，仅输出 JSON：
+        {"items":[{"category":"行动","text":"周五前把两周试点计划发给客户"}]}
+        没有符合条件的事项时，返回 {"items":[]}。
+        """
 
     private static let 摘要指令 = """
         把文字稿整理成一篇可独立阅读的中文文稿。输出 JSON 对象，唯一字段 summary 为非空 Markdown 字符串。

@@ -12,7 +12,10 @@ import Testing
     try JSONEncoder().encode(稿).write(to: 文字稿目录.appendingPathComponent("1.json"))
     let 转录 = try 转录控制器(目录: 文字稿目录)
     let 整理 = try 整理控制器(目录: 整理目录) { 正文, _ in
-        .init(摘要: 正文, 待办列表: 正文 == "初稿" ? ["发邮件"] : ["发邮件", "准备报价"])
+        let 邮件 = 整理服务.事项(category: .行动, text: "发邮件")
+        return .init(摘要: 正文, 待办列表: 正文 == "初稿" ? [邮件] : [
+            邮件, .init(category: .决定与约束, text: "试点仅覆盖一个团队")
+        ])
     }
     let 键 = 整理控制器.键(1, .待办)
     await 整理.生成(键, 转录: 转录)
@@ -39,6 +42,7 @@ import Testing
     let 重开 = try 整理控制器(目录: 整理目录)
     #expect(重开.结果列表[1]?.待办列表?.map(\.完成) == [true, false])
     #expect(重开.结果列表[1]?.待办列表?.first?.id == 条.id)
+    #expect(重开.结果列表[1]?.待办列表?.map(\.显示类别) == [.行动, .决定与约束])
     #expect(重开.标签(键) == ["试点", "ＡＢ"])
     #expect(重开.标签(摘要键) == ["ＡＢ"])
     #expect(Set(重开.标签目录) == ["试点", "ＡＢ"])
@@ -123,7 +127,7 @@ import Testing
     }
     let 转录 = try 转录控制器(目录: 文字稿目录)
     let 整理 = try 整理控制器(目录: 整理目录) { 正文, _ in
-        .init(摘要: 正文, 待办列表: ["发邮件"])
+        .init(摘要: 正文, 待办列表: [.init(category: .行动, text: "发邮件")])
     }
     let 摘要 = 整理控制器.键(1, .摘要)
     let 待办 = 整理控制器.键(1, .待办)
@@ -148,4 +152,22 @@ import Testing
     #expect(重开.标签(回收站摘要).isEmpty)
     #expect(重开.结果列表[1]?.待办列表 == 原待办)
     #expect(重开.结果列表[2]?.摘要 == "原稿")
+}
+
+@Test func 关键事项接受三类和空列表并拒绝未知类别() throws {
+    let 项目 = try 整理服务.解析关键事项("""
+        {"items":[{"category":"行动","text":"发计划"},{"category":"决定与约束","text":"仅一个团队"},{"category":"未决问题","text":"是否扩大试点？"}]}
+        """)
+    #expect(项目.map(\.category) == [.行动, .决定与约束, .未决问题])
+    #expect(try 整理服务.解析关键事项(#"{"items":[]}"#).isEmpty)
+    #expect(throws: DecodingError.self) {
+        try 整理服务.解析关键事项(#"{"items":[{"category":"其他","text":"发计划"}]}"#)
+    }
+}
+
+@Test func 旧待办没有类别时保留勾选并显示在行动组() throws {
+    let 原文 = #"{"id":"00000000-0000-0000-0000-000000000001","正文":"发邮件","完成":true}"#
+    let 条 = try JSONDecoder().decode(整理控制器.待办.self, from: Data(原文.utf8))
+    #expect(条.显示类别 == .行动)
+    #expect(条.完成)
 }

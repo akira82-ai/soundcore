@@ -83,7 +83,7 @@ struct 全部录音标签: View {
             Button("删除标签", role: .destructive, action: 删除)
         } message: {
             let 数量 = 整理.含标签的内容数(勾选)
-            if 数量 > 0 { Text("将解除与 \(数量) 份内容的标签关联，录音、摘要和待办会保留。") }
+            if 数量 > 0 { Text("将解除与 \(数量) 份内容的标签关联，录音、摘要和关键事项会保留。") }
         }
         .alert("删除标签失败", isPresented: Binding(
             get: { 错误 != nil }, set: { if !$0 { 错误 = nil } }

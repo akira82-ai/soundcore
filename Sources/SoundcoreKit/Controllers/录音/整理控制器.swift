@@ -6,12 +6,21 @@ import Observation
 public final class 整理控制器 {
     public enum 类型: String, CaseIterable, Sendable {
         case 摘要, 待办
+
+        public var 显示名称: String { self == .待办 ? "关键事项" : rawValue }
+    }
+
+    public enum 事项类别: String, Codable, CaseIterable, Sendable {
+        case 行动, 决定与约束, 未决问题
     }
 
     public struct 待办: Codable, Identifiable, Equatable {
         public var id = UUID()
         public var 正文: String
         public var 完成 = false
+        var 类别: 事项类别?
+
+        public var 显示类别: 事项类别 { 类别 ?? .行动 }
     }
 
     public struct 结果: Codable, Equatable {
@@ -108,8 +117,10 @@ public final class 整理控制器 {
                 更新.摘要来源 = 版本
             case .待办:
                 var 原有 = (更新.待办列表 ?? []).reduce(into: [String: 待办]()) { $0[$1.正文] = $1 }
-                更新.待办列表 = 回复.待办列表.map { 正文 in
-                    原有.removeValue(forKey: 正文) ?? 待办(正文: 正文)
+                更新.待办列表 = 回复.待办列表.map { 事项 in
+                    var 条 = 原有.removeValue(forKey: 事项.text) ?? 待办(正文: 事项.text)
+                    条.类别 = 事项.category
+                    return 条
                 }
                 更新.待办来源 = 版本
             }
@@ -168,10 +179,14 @@ public final class 整理控制器 {
             let 旧 = 当前.待办列表 ?? []
             let 新 = 草稿.内容.待办列表 ?? []
             let 旧编号 = Set(旧.map(\.id))
-            let 新编号 = Set(新.map(\.id))
-            let 选择 = 选中 ?? 旧编号.symmetricDifference(新编号)
-            当前.待办列表 = 旧.filter { 新编号.contains($0.id) || !选择.contains($0.id) }
-                + 新.filter { !旧编号.contains($0.id) && 选择.contains($0.id) }
+            let 新按编号 = Dictionary(uniqueKeysWithValues: 新.map { ($0.id, $0) })
+            当前.待办列表 = 旧.compactMap { 条 in
+                guard 选中?.contains(条.id) ?? true else { return 条 }
+                guard let 新条 = 新按编号[条.id] else { return nil }
+                var 更新 = 条
+                更新.类别 = 新条.类别
+                return 更新
+            } + 新.filter { !旧编号.contains($0.id) && (选中?.contains($0.id) ?? true) }
             当前.待办来源 = 草稿.来源
         }
         do {

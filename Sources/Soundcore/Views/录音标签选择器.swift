@@ -28,7 +28,7 @@ struct 录音标签选择器: View {
         let 可用建议 = 建议.filter { !已选标识.contains(整理.标签标识($0)) }
 
         VStack(alignment: .leading, spacing: 8) {
-            Text("管理\(键.类型.rawValue)标签").font(.headline)
+            Text("管理\(键.类型.显示名称)标签").font(.headline)
             HStack {
                 TextField("搜索或新建标签", text: $搜索)
                     .textFieldStyle(.plain)

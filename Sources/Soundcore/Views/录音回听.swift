@@ -3,12 +3,14 @@ import SwiftUI
 
 struct 录音回听: View {
     private enum 页签: String, CaseIterable {
-        case 摘要, 待办, 文字稿
+        case 摘要
+        case 待办 = "关键事项"
+        case 文字稿
 
         var 空状态: String {
             switch self {
             case .摘要: "还没有摘要"
-            case .待办: "尚未提取待办"
+            case .待办: "尚未生成关键事项"
             case .文字稿: "还没有文字稿"
             }
         }
@@ -87,7 +89,14 @@ struct 录音回听: View {
                         当前页签 = 页
                     } label: {
                         VStack(spacing: 6) {
-                            Text(页.rawValue)
+                            HStack(spacing: 4) {
+                                Text(页.rawValue)
+                                if 页 == .待办, let 事项 = 整理.结果列表[编号]?.待办列表 {
+                                    Text(事项.count, format: .number)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                                 .fontWeight(当前页签 == 页 ? .semibold : .regular)
                                 .foregroundStyle(当前页签 == 页 ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                                 .padding(.horizontal, 5)
@@ -226,8 +235,8 @@ struct 录音回听: View {
         let 草稿 = 整理.草稿列表[键]
         let 结果 = 整理.结果列表[编号]
         let 其他: 整理控制器.类型 = 类型 == .摘要 ? .待办 : .摘要
-        let 首次 = 类型 == .摘要 ? "生成摘要" : "提取待办"
-        let 内容名 = 类型.rawValue
+        let 首次 = 类型 == .摘要 ? "生成摘要" : "生成关键事项"
+        let 内容名 = 类型.显示名称
         let 错误 = 整理.错误[键]
         let 有文字稿 = 稿?.有文字 == true
 
@@ -262,7 +271,7 @@ struct 录音回听: View {
                         整理确认操作(键, 草稿: 草稿, 稿: 稿)
                     } else {
                         Button(错误 == nil ? (已有 ? "重新生成" : 首次)
-                               : (已有 || 类型 == .摘要 ? "重试生成" : "重试提取")) {
+                               : "重试生成") {
                             guard 类型 != .摘要 || 自动保存摘要() else { return }
                             所选变更.removeAll()
                             Task { await 整理.生成(键, 转录: 转录) }
@@ -276,28 +285,49 @@ struct 录音回听: View {
             }
             if 类型 == .摘要 { 摘要正文 }
             if 类型 == .待办, let 待办 = 结果?.待办列表 {
-                if 待办.isEmpty { Text("未发现待办").foregroundStyle(次要色) }
-                ForEach(待办) { 条 in
-                    Toggle(条.正文, isOn: Binding(get: { 条.完成 }, set: { _ in 整理.切换待办(编号, 条.id) }))
-                        .toggleStyle(.checkbox)
+                if 待办.isEmpty { Text("未发现关键事项").foregroundStyle(次要色) }
+                ForEach(整理控制器.事项类别.allCases, id: \.self) { 类别 in
+                    let 同类 = 待办.filter { $0.显示类别 == 类别 }
+                    if !同类.isEmpty {
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 5) {
+                                Text(类别.rawValue).fontWeight(.semibold)
+                                Text(同类.count, format: .number)
+                            }
+                            .font(.system(size: 12))
+                            .foregroundStyle(次要色)
+                            .accessibilityAddTraits(.isHeader)
+                            ForEach(同类) { 条 in
+                                Toggle(条.正文, isOn: Binding(
+                                    get: { 条.完成 },
+                                    set: { _ in 整理.切换待办(编号, 条.id) }
+                                ))
+                                .toggleStyle(.checkbox)
+                                .padding(.vertical, 7)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .overlay(alignment: .bottom) { 边线色.frame(height: 1) }
+                            }
+                        }
+                    }
                 }
             }
             if 初始整理页 != nil && 整理.待整理(编号, 稿).contains(其他) {
-                Button("去\(其他.rawValue)") { 当前页签 = 其他 == .摘要 ? .摘要 : .待办 }
+                Button("去\(其他.显示名称)") { 当前页签 = 其他 == .摘要 ? .摘要 : .待办 }
             }
         }
     }
 
     private func 待办变更(_ 键: 整理控制器.键, 草稿: 整理控制器.草稿)
-        -> (增: [整理控制器.待办], 减: [整理控制器.待办]) {
+        -> (增: [整理控制器.待办], 减: [整理控制器.待办], 改类: [整理控制器.待办]) {
         let 旧 = 整理.结果列表[键.编号]?.待办列表 ?? []
         let 新 = 草稿.内容.待办列表 ?? []
         return (新.filter { 条 in !旧.contains { $0.id == 条.id } },
-                旧.filter { 条 in !新.contains { $0.id == 条.id } })
+                旧.filter { 条 in !新.contains { $0.id == 条.id } },
+                新.filter { 条 in 旧.contains { $0.id == 条.id && $0.显示类别 != 条.显示类别 } })
     }
 
     private func 整理预览(_ 键: 整理控制器.键, 草稿: 整理控制器.草稿) -> some View {
-        let (增, 减) = 待办变更(键, 草稿: 草稿)
+        let (增, 减, 改类) = 待办变更(键, 草稿: 草稿)
 
         return VStack(alignment: .leading, spacing: 6) {
             if 键.类型 == .摘要, let 摘要 = 草稿.内容.摘要 {
@@ -305,20 +335,21 @@ struct 录音回听: View {
                 摘要编辑器(正文: 摘要)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("待办变更").font(.headline)
-                    if !增.isEmpty || !减.isEmpty {
+                    Text("关键事项变更").font(.headline)
+                    if !增.isEmpty || !减.isEmpty || !改类.isEmpty {
                         Button("全选") {
-                            所选变更 = Set((增 + 减).map(\.id))
+                            所选变更 = Set((增 + 减 + 改类).map(\.id))
                         }
                         .buttonStyle(.plain)
                         .font(.system(size: 12))
                         .foregroundStyle(Color.accentColor)
-                        .accessibilityLabel("全选待办变更")
+                        .accessibilityLabel("全选关键事项变更")
                     }
                 }
                 ForEach(增) { 变更选择("新增", $0) }
+                ForEach(改类) { 变更选择("归入「\($0.显示类别.rawValue)」", $0) }
                 ForEach(减) { 变更选择("移除", $0) }
-                if 增.isEmpty && 减.isEmpty { Text("没有待办变更") }
+                if 增.isEmpty && 减.isEmpty && 改类.isEmpty { Text("没有关键事项变更") }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -387,8 +418,8 @@ struct 录音回听: View {
     @ViewBuilder
     private func 整理确认操作(_ 键: 整理控制器.键, 草稿: 整理控制器.草稿,
                           稿: 转录控制器.文字稿?) -> some View {
-        let (增, 减) = 待办变更(键, 草稿: 草稿)
-        let 无变更 = 增.isEmpty && 减.isEmpty
+        let (增, 减, 改类) = 待办变更(键, 草稿: 草稿)
+        let 无变更 = 增.isEmpty && 减.isEmpty && 改类.isEmpty
         Button("保留当前结果") {
             guard 键.类型 != .摘要 || 自动保存摘要() else { return }
             整理.保留(键, 稿: 稿)

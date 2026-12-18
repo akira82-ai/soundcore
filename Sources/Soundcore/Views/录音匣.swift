@@ -428,7 +428,7 @@ struct 录音匣: View {
         HStack {
             标签筛选按钮(nil, 标题: "全部")
             标签筛选按钮(.摘要, 标题: "摘要")
-            标签筛选按钮(.待办, 标题: "待办")
+            标签筛选按钮(.待办, 标题: "关键事项")
             Spacer()
         }
         .padding(8)
@@ -454,7 +454,7 @@ struct 录音匣: View {
 
     private func 标签结果行(_ 录音: 本机录音库.条目, 键: 整理控制器.键, 已选: Bool) -> some View {
         let 结果 = 整理.结果列表[录音.编号]
-        let 预览 = 键.类型 == .摘要 ? 结果?.摘要 : "\(结果?.待办列表?.count ?? 0) 项待办"
+        let 预览 = 键.类型 == .摘要 ? 结果?.摘要 : "\(结果?.待办列表?.count ?? 0) 项关键事项"
         return Button { 选中结果 = 键; 标签定位 += 1 } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
@@ -466,7 +466,7 @@ struct 录音匣: View {
                     }
                 }
                 HStack(spacing: 5) {
-                    Text(键.类型.rawValue).padding(.horizontal, 4)
+                    Text(键.类型.显示名称).padding(.horizontal, 4)
                         .background(侧栏底色, in: RoundedRectangle(cornerRadius: 4))
                     Text(预览 ?? "").lineLimit(1)
                 }
@@ -540,7 +540,7 @@ struct 录音匣: View {
                 } else if 当前范围 == .待整理 {
                     Text(待整理项(录音.编号).map { 类型 in
                         let 键 = 整理控制器.键(录音.编号, 类型)
-                        return 整理.已有(键) ? "\(类型.rawValue)待更新" : (类型 == .摘要 ? "缺摘要" : "待提取待办")
+                        return 整理.已有(键) ? "\(类型.显示名称)待更新" : (类型 == .摘要 ? "缺摘要" : "待生成关键事项")
                     }.joined(separator: " · ")).font(字体(12)).foregroundStyle(次要色).lineLimit(1)
                 } else {
                     Text("录音豆 · \(时长(录音))").font(字体(12)).foregroundStyle(次要色).lineLimit(1)
