@@ -2,6 +2,14 @@
     color-scheme: light dark;
     font: 14px -apple-system, sans-serif;
     color: CanvasText;
+    --toolbar-background: #fff;
+    --editor-line: #e0e5ed;
+    --editor-muted: #59677a;
+    --editor-hover: #f2f5fa;
+    --editor-accent: #185aca;
+    --editor-selected: #e8f1ff;
+    --quote-line: #b9cfee;
+    --quote-background: #f5f8fd;
 }
 body { margin: 0; background: transparent; }
 main { display: flow-root; }
@@ -9,8 +17,15 @@ main { display: flow-root; }
 .milkdown .ProseMirror { padding: 1px; outline: none; font-size: 14px; line-height: 1.65; }
 .milkdown .ProseMirror > :first-child { margin-top: 0; }
 .milkdown .ProseMirror > :last-child { margin-bottom: 0; }
-.milkdown .ProseMirror h1, .milkdown .ProseMirror h2 { font-size: 19px; }
-.milkdown .ProseMirror h3 { font-size: 16px; }
+.milkdown .ProseMirror h1 { font-size: 25px; }
+.milkdown .ProseMirror h2 { font-size: 21px; }
+.milkdown .ProseMirror h3 { font-size: 17px; }
+.milkdown .ProseMirror blockquote {
+    margin: 12px 0; padding: 4px 12px;
+    border-inline-start: 3px solid var(--quote-line);
+    background: var(--quote-background); color: var(--editor-muted);
+}
+.milkdown .ProseMirror blockquote p { margin: 4px 0; }
 .milkdown .ProseMirror td, .milkdown .ProseMirror th { overflow-wrap: anywhere; }
 .milkdown .ProseMirror table.children { width: 100%; table-layout: fixed; }
 .milkdown .ProseMirror .table-wrapper { overflow-x: auto; }
@@ -21,6 +36,13 @@ main { display: flow-root; }
     color: GrayText;
     pointer-events: none;
 }
+.milkdown .milkdown-toolbar{gap:2px;align-items:center;padding:3px;border:1px solid var(--editor-line);background:var(--toolbar-background);border-radius:9px;box-shadow:0 3px 12px #2027351a}
+.milkdown .milkdown-toolbar .divider{height:16px;margin:0 3px;background:var(--editor-line)}
+.milkdown .milkdown-toolbar .toolbar-item{appearance:none;display:grid;place-items:center;margin:0;padding:0 5px;min-width:28px;width:auto;height:27px;min-height:0;border:0;border-radius:5px;box-shadow:none;background:transparent;color:var(--editor-muted);line-height:1;font-family:inherit;font-size:12px;font-weight:600}
+.milkdown .milkdown-toolbar .toolbar-item:hover{background:var(--editor-hover);color:CanvasText}
+.milkdown .milkdown-toolbar .toolbar-item.active{background:var(--editor-selected);color:var(--editor-accent)}
+.milkdown .milkdown-toolbar .toolbar-item:focus-visible{outline:2px solid var(--editor-accent);outline-offset:-2px}
+.milkdown .milkdown-toolbar .toolbar-item svg{width:17px;height:17px;fill:currentColor;color:inherit}
 figure { margin: 14px 0; padding: 12px 16px; border: 1px solid color-mix(in srgb, CanvasText 16%, transparent); border-radius: 8px; }
 figure ul { list-style: none; margin: 0; padding: 0; }
 figure ul ul { border-inline-start: 1px solid color-mix(in srgb, CanvasText 26%, transparent); margin-inline-start: 6px; padding-inline-start: 16px; }
@@ -28,6 +50,16 @@ figure li { position: relative; padding: 4px 0; overflow-wrap: anywhere; }
 figure ul ul > li::before { content: ""; position: absolute; inset-inline-start: -16px; top: 14px; width: 12px; border-top: 1px solid color-mix(in srgb, CanvasText 26%, transparent); }
 figure > ul > li > span { font-weight: 600; }
 @media (prefers-color-scheme: dark) {
+    :root {
+        --toolbar-background: #292929;
+        --editor-line: #494c54;
+        --editor-muted: #bdc8d9;
+        --editor-hover: #383d47;
+        --editor-accent: #c4d7fb;
+        --editor-selected: #34476a;
+        --quote-line: #637da5;
+        --quote-background: #283241;
+    }
     .milkdown {
         --crepe-color-background: Canvas;
         --crepe-color-on-background: CanvasText;
