@@ -32,7 +32,7 @@ private struct 文稿网页: NSViewRepresentable {
         let 配置 = WKWebViewConfiguration()
         配置.websiteDataStore = .nonPersistent()
         配置.userContentController.add(context.coordinator, name: "summary")
-        let 网页 = WKWebView(frame: .zero, configuration: 配置)
+        let 网页 = 摘要网页(frame: .zero, configuration: 配置)
         网页.underPageBackgroundColor = .clear
         网页.navigationDelegate = context.coordinator
         let 入口 = Bundle.module.resourceURL!
@@ -113,6 +113,30 @@ private struct 文稿网页: NSViewRepresentable {
             default:
                 break
             }
+        }
+    }
+}
+
+private final class 摘要网页: WKWebView {
+    private var 纵向手势: Bool?
+
+    override func scrollWheel(with 事件: NSEvent) {
+        let 分段手势 = !事件.phase.isEmpty || !事件.momentumPhase.isEmpty
+        if 事件.phase == .mayBegin || 事件.phase == .began || !分段手势 {
+            纵向手势 = nil
+        }
+
+        let 横向 = abs(事件.scrollingDeltaX)
+        let 纵向 = abs(事件.scrollingDeltaY)
+        if 纵向手势 == nil, 横向 > 0 || 纵向 > 0 {
+            纵向手势 = 纵向 >= 横向
+        }
+
+        // 摘要网页按正文高度展开，由外层详情处理纵向滚动。
+        if 纵向手势 == true, let 外层滚动 = enclosingScrollView {
+            外层滚动.scrollWheel(with: 事件)
+        } else {
+            super.scrollWheel(with: 事件)
         }
     }
 }
