@@ -77,3 +77,8 @@ figure > ul > li > span { font-weight: 600; }
         --crepe-color-inline-code: #ffa5a0;
     }
 }
+
+figure.summary-svg { overflow-x: auto; padding: 12px; }
+.summary-svg > div { min-width: 540px; }
+.summary-svg .ProseMirror { pointer-events: none; }
+.summary-svg img[src^="data:image/svg+xml,"] { display: block; width: 100%; height: auto; margin: 0; }

@@ -30,15 +30,42 @@ function makeTree(source) {
     return figure;
 }
 
+const svgNamespace = 'http://www.w3.org/2000/svg';
+const svgElements = new Set(['svg', 'g', 'rect', 'line', 'path', 'text', 'tspan']);
+const svgAttributes = new Set(('viewBox width height x y rx ry fill stroke text-anchor font-size ' +
+    'x1 x2 y1 y2 d stroke-width font-weight font-family dx dy opacity fill-opacity stroke-opacity ' +
+    'dominant-baseline stroke-linecap stroke-linejoin stroke-dasharray').split(' '));
+
+function svgImageMarkdown(source) {
+    if (source.length > 100000 || /<!|<\?/.test(source)) return null;
+    const document = new DOMParser().parseFromString(source, 'image/svg+xml');
+    const root = document.documentElement;
+    if (root.localName !== 'svg' || root.namespaceURI !== svgNamespace) return null;
+    const bounds = (root.getAttribute('viewBox') ?? '').trim().split(/[ ,]+/).map(Number);
+    if (bounds.length !== 4 || !bounds.every(Number.isFinite) || bounds[2] <= 0 || bounds[3] <= 0) return null;
+    for (const node of document.querySelectorAll('*')) {
+        if (node.namespaceURI !== svgNamespace || !svgElements.has(node.localName)) return null;
+        for (const attribute of node.attributes) {
+            if (node === root && attribute.name === 'xmlns' && attribute.value === svgNamespace) continue;
+            if (attribute.namespaceURI || !svgAttributes.has(attribute.name) ||
+                /[^\p{L}\p{N}#.,+%\s-]/u.test(attribute.value)) return null;
+        }
+    }
+    const encoded = encodeURIComponent(source).replaceAll('(', '%28').replaceAll(')', '%29');
+    return `![摘要图](data:image/svg+xml,${encoded})`;
+}
+
 function splitDocument(markdown) {
     const blocks = [];
     let start = 0;
-    for (const match of markdown.matchAll(/^\x60{3}tree[ \t]*\r?\n([\s\S]*?)^\x60{3}[ \t]*(?=\r?$)/gm)) {
-        const figure = makeTree(match[1].replaceAll('\r\n', '\n'));
-        if (!figure) continue;
+    for (const match of markdown.matchAll(/^\x60{3}(tree|svg)[ \t]*\r?\n([\s\S]*?)^\x60{3}[ \t]*(?=\r?$)/gm)) {
+        const source = match[2].replaceAll('\r\n', '\n');
+        const isSVG = match[1] === 'svg';
+        const figure = isSVG ? null : makeTree(source);
+        if (!isSVG && !figure) continue;
         const text = markdown.slice(start, match.index).trim();
         if (text) blocks.push({ text });
-        blocks.push({ text: match[0], figure });
+        blocks.push({ text: match[0], figure, svg: isSVG ? svgImageMarkdown(source) : undefined });
         start = match.index + match[0].length;
     }
     const text = markdown.slice(start).trim();
@@ -55,6 +82,25 @@ window.renderSummary = async (markdown, readOnly) => {
     for (const [index, block] of blocks.entries()) {
         if (block.figure) {
             article.append(block.figure);
+            continue;
+        }
+        if (block.svg !== undefined) {
+            const figure = document.createElement('figure');
+            figure.className = 'summary-svg';
+            article.append(figure);
+            if (block.svg === null) {
+                figure.textContent = '摘要图无法显示';
+                continue;
+            }
+            const root = document.createElement('div');
+            figure.append(root);
+            const editor = window.makeSummaryEditor(root, block.svg);
+            editors.push(editor);
+            await editor.create();
+            editor.setReadonly(true);
+            const image = root.querySelector('img[src^="data:image/svg+xml,"]');
+            if (!image) throw new Error('摘要图图片节点缺失');
+            image.addEventListener('error', () => { figure.textContent = '摘要图无法显示'; }, { once: true });
             continue;
         }
         const root = document.createElement('section');
