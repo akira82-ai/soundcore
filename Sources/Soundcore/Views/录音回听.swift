@@ -286,26 +286,29 @@ struct 录音回听: View {
             if 类型 == .摘要 { 摘要正文 }
             if 类型 == .待办, let 待办 = 结果?.待办列表 {
                 if 待办.isEmpty { Text("未发现关键事项").foregroundStyle(次要色) }
-                ForEach(整理控制器.事项类别.allCases, id: \.self) { 类别 in
-                    let 同类 = 待办.filter { $0.显示类别 == 类别 }
-                    if !同类.isEmpty {
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 5) {
-                                Text(类别.rawValue).fontWeight(.semibold)
-                                Text(同类.count, format: .number)
-                            }
-                            .font(.system(size: 12))
-                            .foregroundStyle(次要色)
-                            .accessibilityAddTraits(.isHeader)
-                            ForEach(同类) { 条 in
-                                Toggle(条.正文, isOn: Binding(
-                                    get: { 条.完成 },
-                                    set: { _ in 整理.切换待办(编号, 条.id) }
-                                ))
-                                .toggleStyle(.checkbox)
-                                .padding(.vertical, 7)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .overlay(alignment: .bottom) { 边线色.frame(height: 1) }
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(整理控制器.事项类别.allCases, id: \.self) { 类别 in
+                        let 同类 = 待办.filter { $0.显示类别 == 类别 }
+                        if !同类.isEmpty {
+                            VStack(alignment: .leading, spacing: 0) {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text(类别.rawValue)
+                                        .fontWeight(.semibold)
+                                        .foregroundStyle(.primary.opacity(0.84))
+                                    Text(同类.count, format: .number)
+                                        .foregroundStyle(次要色)
+                                }
+                                .font(.custom("PingFang SC", fixedSize: 12))
+                                .padding(.bottom, 3)
+                                .accessibilityAddTraits(.isHeader)
+                                ForEach(同类) { 条 in
+                                    关键事项行(正文: 条.正文, 已确认: Binding(
+                                        get: { 条.完成 },
+                                        set: { _ in 整理.切换待办(编号, 条.id) }
+                                    ))
+                                    .padding(.vertical, 7)
+                                    .overlay(alignment: .bottom) { 边线色.frame(height: 1) }
+                                }
                             }
                         }
                     }
@@ -789,4 +792,28 @@ func 高亮(_ 正文: String, 搜索: String) -> AttributedString {
         结果[开始..<结束].backgroundColor = .yellow.opacity(0.38)
     }
     return 结果
+}
+
+private struct 关键事项行: View {
+    let 正文: String
+    @Binding var 已确认: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 6) {
+            Toggle(正文, isOn: $已确认)
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+                .frame(height: 21)
+            Text(正文)
+                .font(.custom("PingFang SC", fixedSize: 14))
+                // 苹方 14 pt 在 macOS 上的默认行高为 20 pt。
+                .lineSpacing(1)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { 已确认.toggle() }
+                .accessibilityHidden(true)
+        }
+    }
 }
