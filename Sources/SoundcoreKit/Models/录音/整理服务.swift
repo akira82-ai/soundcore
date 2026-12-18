@@ -105,6 +105,50 @@ enum 整理服务 {
         return 标题
     }
 
+    static func 文字稿分组(_ 段落: [转录控制器.段落]) async throws -> [转录控制器.主题] {
+        struct 切片: Encodable { let index: Int; let text: String }
+        let 数据 = try JSONEncoder().encode(段落.enumerated().map {
+            切片(index: $0.offset, text: $0.element.文字 ?? "")
+        })
+        let 内容 = try await 请求JSON(String(decoding: 数据, as: UTF8.self), 指令: """
+            按语义把相邻的文字稿切片归为主题。以明显换题为组边界；同一主题的举例、解释和答疑留在一起。
+            主题长短随内容决定，不限制时间和切片数。同一主题隔着其他话题再次出现时另起一组。
+            切片不可拆开。若换题出现在切片内部，将整个切片留在最合适的组。
+            主题内讲到多个不同要点时，用子段组织。单一要点省略 subtopics。
+            只输出 JSON：{"topics":[{"start":0,"title":"主题标题","subtopics":[{"start":0,"title":"子标题"},{"start":3,"title":"另一子标题"}]}]}。
+            start 使用原切片的 index。只给出主题和子段的起点，下一起点之前的切片依次归入该组。
+            第一个主题从 0 开始；有子段时第一个子段从该主题起点开始，至少有两个子段。
+            起点须严格递增且在范围内。标题用准确简短的中文，不超过 40 字。禁止改写、输出或重排正文。
+            """)
+        return try 解析主题(内容, 切片数: 段落.count)
+    }
+
+    static func 解析主题(_ 内容: String, 切片数: Int) throws -> [转录控制器.主题] {
+        struct 回复: Decodable { let topics: [转录控制器.主题] }
+        let 主题 = try JSONDecoder().decode(回复.self, from: Data(内容.utf8)).topics
+
+        func 有效标题(_ 标题: String) -> Bool {
+            !标题.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                标题.count <= 40 && !标题.contains(where: \.isNewline)
+        }
+        let 边界 = 主题.map(\.start) + [切片数]
+        guard 主题.first?.start == 0, zip(边界, 边界.dropFirst()).allSatisfy({ $0.0 < $0.1 }) else {
+            throw 整理错误("主题分组范围无效")
+        }
+        for (索引, 组) in 主题.enumerated() {
+            guard 有效标题(组.title) else { throw 整理错误("主题标题无效") }
+            if let 子段 = 组.subtopics {
+                let 子段边界 = 子段.map(\.start) + [边界[索引 + 1]]
+                guard 子段.count >= 2, 子段.first?.start == 组.start,
+                      zip(子段边界, 子段边界.dropFirst()).allSatisfy({ $0.0 < $0.1 }),
+                      子段.allSatisfy({ 有效标题($0.title) }) else {
+                    throw 整理错误("主题的子段范围或标题无效")
+                }
+            }
+        }
+        return 主题
+    }
+
     private static func 请求JSON(_ 正文: String, 指令: String) async throws -> String {
         let 配置: 文本接口设置.配置
         if let 自定义 = try 文本接口设置.读取() {

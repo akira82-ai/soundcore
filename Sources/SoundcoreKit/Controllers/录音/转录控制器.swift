@@ -10,9 +10,27 @@ public final class 转录控制器 {
         public var 文字: String?
     }
 
+    public struct 主题: Codable, Sendable, Equatable {
+        public struct 子段: Codable, Sendable, Equatable {
+            public let start: Int
+            public let title: String
+        }
+
+        public let start: Int
+        public let title: String
+        public let subtopics: [子段]?
+    }
+
     public struct 文字稿: Codable, Sendable, Equatable {
         public let 采样率: Double
         public var 段落列表: [段落]
+        public fileprivate(set) var 主题列表: [主题]? = nil
+
+        init(采样率: Double, 段落列表: [段落]) {
+            self.采样率 = 采样率
+            self.段落列表 = 段落列表
+        }
+
         public var 有文字: Bool {
             段落列表.contains { 段 in
                 guard let 文字 = 段.文字 else { return false }
@@ -50,6 +68,8 @@ public final class 转录控制器 {
     public private(set) var 任务列表: [UInt32: 文字稿] = [:]
     public private(set) var 请求过程: [UInt32: [String]] = [:]
     public private(set) var 状态列表: [UInt32: 状态] = [:]
+    public private(set) var 正在分组: Set<UInt32> = []
+    public private(set) var 分组错误: [UInt32: String] = [:]
     public private(set) var 已配置密钥 = false
     public private(set) var 密钥状态错误: String?
     private let 目录: URL
@@ -93,6 +113,7 @@ public final class 转录控制器 {
     public func 开始(编号: UInt32, 音频: URL) {
         guard 执行中[编号] == nil else { return }
         if 任务列表[编号] == nil { 请求过程[编号] = nil }
+        分组错误[编号] = nil
         记录("开始转录", 编号: 编号)
         状态列表[编号] = .转录中
         执行中[编号] = Task {
@@ -148,6 +169,34 @@ public final class 转录控制器 {
         文字稿列表[编号] = 稿
     }
 
+    public func 生成主题(编号: UInt32) async {
+        await 生成主题(编号: 编号, 请求: 整理服务.文字稿分组)
+    }
+
+    func 生成主题(编号: UInt32, 请求: ([段落]) async throws -> [主题]) async {
+        guard !正在分组.contains(编号), 执行中[编号] == nil,
+              任务列表[编号] == nil, let 原稿 = 文字稿列表[编号],
+              原稿.已完成, 原稿.有文字 else { return }
+        正在分组.insert(编号)
+        分组错误[编号] = nil
+        defer { 正在分组.remove(编号) }
+        do {
+            let 主题列表 = try await 请求(原稿.段落列表)
+            try Task.checkCancellation()
+            guard var 当前稿 = 文字稿列表[编号] else { return }
+            guard 当前稿 == 原稿, 执行中[编号] == nil, 任务列表[编号] == nil else {
+                throw 转录错误("文字稿已更新，请重新分组")
+            }
+            当前稿.主题列表 = 主题列表
+            try 保存(当前稿, 到: 文件(编号, 工作中: false))
+            文字稿列表[编号] = 当前稿
+        } catch is CancellationError {
+            return
+        } catch {
+            if 文字稿列表[编号] != nil { 分组错误[编号] = error.localizedDescription }
+        }
+    }
+
     func 正在处理(_ 编号: UInt32) -> Bool { 执行中[编号] != nil }
 
     func 清除内容(_ 编号: UInt32) throws {
@@ -157,6 +206,7 @@ public final class 转录控制器 {
         任务列表[编号] = nil
         请求过程[编号] = nil
         状态列表[编号] = nil
+        分组错误[编号] = nil
     }
 
     private func 文件(_ 编号: UInt32, 工作中: Bool) -> URL {

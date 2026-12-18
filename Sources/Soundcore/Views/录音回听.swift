@@ -457,6 +457,9 @@ struct 录音回听: View {
         let 工作 = 转录.任务列表[编号]
         return VStack(alignment: .leading, spacing: 10) {
             转录状态栏(稿: 稿, 工作: 工作)
+            if let 错误 = 转录.分组错误[编号] {
+                异常提示("主题分组失败 · \(错误)")
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("转录请求过程").font(.footnote.weight(.semibold))
@@ -476,24 +479,68 @@ struct 录音回听: View {
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
 
             if let 稿, 稿.有文字 {
+                let 主题 = 稿.主题列表 ?? []
+                let 主题起点 = Dictionary(主题.enumerated().map { ($0.element.start, $0.offset) },
+                                        uniquingKeysWith: { 首项, _ in 首项 })
+                let 子段起点 = Dictionary(主题.flatMap { $0.subtopics ?? [] }.map { ($0.start, $0.title) },
+                                        uniquingKeysWith: { 首项, _ in 首项 })
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(稿.段落列表.indices, id: \.self) { 索引 in
-                        时间轴段落(稿.段落列表[索引], 索引: 索引, 采样率: 稿.采样率,
-                                  可编辑: 工作 == nil && 转录.状态列表[编号] != .转录中)
-                            .id(稿.段落列表[索引].开始帧)
+                        VStack(alignment: .leading, spacing: 0) {
+                            if let 主题索引 = 主题起点[索引] {
+                                let 下组起点 = 主题.indices.contains(主题索引 + 1) ?
+                                    主题[主题索引 + 1].start : 稿.段落列表.count
+                                if 下组起点 > 索引, 下组起点 <= 稿.段落列表.count {
+                                    文字稿主题头(主题[主题索引].title, 首帧: 稿.段落列表[索引].开始帧,
+                                              末帧: 稿.段落列表[下组起点 - 1].结束帧, 采样率: 稿.采样率,
+                                              分隔: 主题索引 > 0)
+                                }
+                            }
+                            时间轴段落(稿.段落列表[索引], 索引: 索引, 采样率: 稿.采样率,
+                                      可编辑: 工作 == nil && 转录.状态列表[编号] != .转录中,
+                                      子标题: 子段起点[索引])
+                        }
+                        .id(稿.段落列表[索引].开始帧)
                     }
                 }
             }
         }
     }
 
-    private func 时间轴段落(_ 段: 转录控制器.段落, 索引: Int, 采样率: Double, 可编辑: Bool) -> some View {
+    private func 文字稿主题头(_ 标题: String, 首帧: Int64, 末帧: Int64, 采样率: Double, 分隔: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if 分隔 {
+                Rectangle().fill(Color.primary.opacity(0.065)).frame(height: 1)
+                    .padding(.top, 12)
+                    .accessibilityHidden(true)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(标题).font(.system(size: 16, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text("\(时间(Double(首帧) / 采样率))–\(时间(Double(末帧) / 采样率))")
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(次要色)
+                    .fixedSize()
+            }
+            .padding(.top, 17)
+            .padding(.bottom, 8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func 时间轴段落(_ 段: 转录控制器.段落, 索引: Int, 采样率: Double,
+                          可编辑: Bool, 子标题: String?) -> some View {
         let 秒 = Double(段.开始帧) / 采样率
         let 已定位 = 当前段落帧 == 段.开始帧
         return HStack(alignment: .top, spacing: 13) {
             Color.clear.frame(width: 79, height: 32).accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 5) {
+                if let 子标题 {
+                    Text(子标题).font(.system(size: 13, weight: .semibold))
+                        .accessibilityAddTraits(.isHeader)
+                }
                 if 可编辑 {
                     let 高亮正文 = 聚焦段落 != 索引 && !搜索.isEmpty &&
                         段.文字?.range(of: 搜索, options: .caseInsensitive) != nil
@@ -600,6 +647,17 @@ struct 录音回听: View {
                 }
             }
         } 操作: {
+            if 有旧稿, 稿?.已完成 == true, 工作 == nil, 状态 != .转录中 {
+                if 转录.正在分组.contains(编号) {
+                    Text("正在按主题分组…")
+                } else {
+                    Button(稿?.主题列表 == nil ? "按主题分组" : "重新分组") {
+                        guard 自动保存正文() else { return }
+                        Task { await 转录.生成主题(编号: 编号) }
+                    }
+                    .help("将文字稿发送给当前配置的文本服务，用于判断主题与子段")
+                }
+            }
             switch 状态 {
             case .转录中: EmptyView()
             case .失败: 转录按钮("重试转录")

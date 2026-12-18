@@ -73,3 +73,55 @@ import Testing
     #expect(转录.文字稿列表[1]?.段落列表.map(\.文字) == ["旧稿"])
     #expect(转录.任务列表[1]?.段落列表.map(\.文字) == ["已保存的新段", nil])
 }
+
+@Test func 主题只允许按原切片顺序覆盖全文() throws {
+    let 有效 = #"{"topics":[{"start":0,"title":"同一主题","subtopics":[{"start":0,"title":"背景"},{"start":10,"title":"方案"}]},{"start":100,"title":"另一主题"},{"start":101,"title":"同一主题"}]}"#
+    let 主题 = try 整理服务.解析主题(有效, 切片数: 120)
+    #expect(主题.map(\.start) == [0, 100, 101])
+    #expect(主题.first?.subtopics?.map(\.start) == [0, 10])
+
+    for 无效 in [
+        #"{"topics":[]}"#,
+        #"{"topics":[{"start":1,"title":"漏掉首片"}]}"#,
+        #"{"topics":[{"start":0,"title":"第一组"},{"start":0,"title":"重叠"}]}"#,
+        #"{"topics":[{"start":0,"title":"第一组"},{"start":120,"title":"越界"}]}"#,
+        #"{"topics":[{"start":0,"title":"第一组","subtopics":[{"start":0,"title":"背景"},{"start":3,"title":"越界"}]},{"start":3,"title":"第二组"}]}"#
+    ] {
+        #expect(throws: 整理错误.self) { try 整理服务.解析主题(无效, 切片数: 120) }
+    }
+}
+
+@Test @MainActor func 主题分组保留原文定位且拒绝过期结果() async throws {
+    let 目录 = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let 转录 = try 转录控制器(目录: 目录)
+    defer { try? FileManager.default.removeItem(at: 目录) }
+    let 原稿 = 转录控制器.文字稿(采样率: 1, 段落列表: [
+        .init(开始帧: 0, 结束帧: 60, 文字: "第一分钟"),
+        .init(开始帧: 60, 结束帧: 120, 文字: "第二分钟")
+    ])
+    try JSONEncoder().encode(原稿).write(to: 目录.appendingPathComponent("1.json"))
+    let 控制器 = try 转录控制器(目录: 目录)
+    #expect(转录.文字稿列表.isEmpty)
+    #expect(控制器.文字稿列表[1]?.主题列表 == nil)
+    let 初次 = try 整理服务.解析主题(#"{"topics":[{"start":0,"title":"同一主题"}]}"#, 切片数: 2)
+    await 控制器.生成主题(编号: 1) { _ in 初次 }
+    let 重启 = try 转录控制器(目录: 目录)
+    #expect(重启.文字稿列表[1]?.主题列表 == 初次)
+    #expect(重启.文字稿列表[1]?.段落列表 == 原稿.段落列表)
+    #expect(重启.文字稿列表[1]?.就近文字段落帧(秒数: 75) == 60)
+    #expect(录音匣控制器.搜索文字稿(重启.文字稿列表, 关键词: "第二分钟")[1]?.开始帧 == 60)
+
+    try 控制器.编辑(编号: 1, 段落: 1, 文字: "编辑用于分组")
+    let 更新 = try 整理服务.解析主题(#"{"topics":[{"start":0,"title":"新主题"}]}"#, 切片数: 2)
+    await 控制器.生成主题(编号: 1) { 输入 in
+        #expect(输入[1].文字 == "编辑用于分组")
+        try 控制器.编辑(编号: 1, 段落: 1, 文字: "请求中再次编辑")
+        return 更新
+    }
+    #expect(控制器.分组错误[1] != nil)
+    #expect(控制器.文字稿列表[1]?.主题列表 == 初次)
+    #expect(控制器.文字稿列表[1]?.段落列表[1].文字 == "请求中再次编辑")
+    await 控制器.生成主题(编号: 1) { _ in throw 整理错误("服务失败") }
+    #expect(控制器.分组错误[1] == "服务失败")
+    #expect(控制器.文字稿列表[1]?.主题列表 == 初次)
+}
