@@ -36,6 +36,7 @@ struct 录音匣: View {
     @State private var 选中: UInt32?
     @State private var 收起分组: [折叠范围: Set<录音匣控制器.日期组>] = [:]
     @State private var 悬停分组: 录音匣控制器.日期组?
+    @State private var 悬停加星 = false
     @Environment(\.accessibilityReduceMotion) private var 减少动态效果
     @State private var 多选中 = false
     @State private var 勾选: Set<UInt32> = []
@@ -368,9 +369,11 @@ struct 录音匣: View {
                          缩进: 18, 窄窗: 窄窗, 数量: 状态 == .已删除 ? 控制器.回收站.count : 状态计数[状态, default: 0])
                 }
             }
-            范围按钮(.加星, 图标: "☆")
+            范围按钮(.加星, 图标: "★", 窄窗: 窄窗)
+                .onHover { 悬停加星 = $0 }
+            横线.padding(.top, 2).accessibilityHidden(true)
             Text("标签").font(字体(14, .semibold)).foregroundStyle(次要色)
-                .padding(.leading, 9).padding(.top, 11)
+                .padding(.leading, 9)
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(可见标签, id: \.self) { 标签 in
@@ -392,7 +395,7 @@ struct 录音匣: View {
                     Button {
                         显示全部标签 = true
                     } label: {
-                        Text("查看全部").padding(.horizontal, 10)
+                        Text("查看全部").foregroundStyle(蓝色).padding(.horizontal, 10)
                             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                             .contentShape(Rectangle())
                     }
@@ -409,7 +412,9 @@ struct 录音匣: View {
     }
 
     private func 范围按钮(_ 范围: 范围, 图标: String, 缩进: CGFloat = 10, 窄窗: Bool = false, 数量: Int? = nil) -> some View {
-        Button {
+        let 已选 = 当前标签 == nil && 当前范围 == 范围
+        let 高亮 = 已选 || (范围 == .加星 && 悬停加星)
+        return Button {
             if 范围 == .全部 && 当前范围 == .全部 && 当前标签 == nil { 展开.toggle() }
             else {
                 当前标签 = nil
@@ -418,7 +423,11 @@ struct 录音匣: View {
             }
         } label: {
             HStack(spacing: 窄窗 ? 3 : 8) {
-                Text(图标).accessibilityHidden(true)
+                Group {
+                    if 范围 == .加星 { 加星图标 }
+                    else { Text(图标) }
+                }
+                .accessibilityHidden(true)
                 Text(范围.rawValue).lineLimit(1).fixedSize(horizontal: true, vertical: false)
                 Spacer(minLength: 0)
                 if let 数量 {
@@ -437,10 +446,30 @@ struct 录音匣: View {
         }
         .buttonStyle(.plain)
         .font(字体(12, 范围 == .全部 ? .semibold : .regular))
-        .foregroundStyle(当前标签 == nil && 当前范围 == 范围 ? Color(red: 20 / 255, green: 76 / 255, blue: 170 / 255) : 正文色)
-        .background(当前标签 == nil && 当前范围 == 范围 ? Color(red: 223 / 255, green: 234 / 255, blue: 1) : .clear,
+        .foregroundStyle(高亮 ? Color(red: 20 / 255, green: 76 / 255, blue: 170 / 255) : 正文色)
+        .background(高亮 ? Color(red: 223 / 255, green: 234 / 255, blue: 1) : .clear,
                     in: RoundedRectangle(cornerRadius: 7))
-        .accessibilityAddTraits(当前标签 == nil && 当前范围 == 范围 ? .isSelected : [])
+        .accessibilityAddTraits(已选 ? .isSelected : [])
+    }
+
+    private var 加星图标: some View {
+        let 星形 = Path { 路径 in
+            for 索引 in 0..<10 {
+                let 角度 = Double(索引) * .pi / 5 - .pi / 2
+                let 半径 = 索引.isMultiple(of: 2) ? 5.5 : 2.45
+                let 顶点 = CGPoint(x: 6 + cos(角度) * 半径, y: 6.5 + sin(角度) * 半径)
+                if 索引 == 0 { 路径.move(to: 顶点) }
+                else { 路径.addLine(to: 顶点) }
+            }
+            路径.closeSubpath()
+        }
+        return 星形
+            .fill(Color(red: 1, green: 204 / 255, blue: 0))
+            .overlay {
+                星形.stroke(Color(red: 148 / 255, green: 100 / 255, blue: 0),
+                          style: StrokeStyle(lineWidth: 0.5, lineJoin: .round))
+            }
+            .frame(width: 12, height: 12)
     }
 
     private func 打开标签(_ 标签: String) {
