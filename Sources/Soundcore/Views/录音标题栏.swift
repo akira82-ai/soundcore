@@ -12,13 +12,19 @@ struct 录音标题栏: View {
     @State private var 草稿: String?
     @State private var 保存错误: String?
     @State private var 退出编辑序号 = 0
+    @Environment(\.accessibilityReduceMotion) private var 减少动态效果
+
+    private static let 状态条底色 = Color(red: 248 / 255, green: 250 / 255, blue: 253 / 255)
+    private static let 状态条边线色 = Color(red: 224 / 255, green: 229 / 255, blue: 237 / 255)
+    private static let 状态条文字色 = Color(red: 32 / 255, green: 39 / 255, blue: 53 / 255)
+    private static let 状态条蓝色 = Color(red: 24 / 255, green: 90 / 255, blue: 202 / 255)
 
     private var 标题输入: Binding<String> {
         Binding(get: { 草稿 ?? 标题 }, set: { 草稿 = $0; 保存错误 = nil })
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             let 布局 = 窄详情 ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 6))
                 : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
             布局 {
@@ -33,8 +39,17 @@ struct 录音标题栏: View {
                         switch 状态 {
                         case .生成中:
                             HStack(spacing: 6) {
-                                ProgressView()
-                                    .controlSize(.small)
+                                TimelineView(.animation(paused: 减少动态效果)) { 时钟 in
+                                    let 角度 = 时钟.date.timeIntervalSinceReferenceDate
+                                        .truncatingRemainder(dividingBy: 0.8) / 0.8 * 360
+                                    Circle().strokeBorder(Self.状态条边线色, lineWidth: 2)
+                                        .overlay {
+                                            Circle().inset(by: 1).trim(from: 0, to: 0.25)
+                                                .stroke(Self.状态条蓝色, lineWidth: 2)
+                                                .rotationEffect(.degrees(减少动态效果 ? -135 : 角度))
+                                        }
+                                }
+                                    .frame(width: 12, height: 12)
                                     .accessibilityHidden(true)
                                 Text("正在生成标题…")
                             }
@@ -44,11 +59,13 @@ struct 录音标题栏: View {
                                 .accessibilityLabel("AI 建议标题：\(候选标题)")
                         case let .失败(说明):
                             Text("生成失败，已保留原标题")
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Color(red: 150 / 255, green: 47 / 255, blue: 35 / 255))
                                 .help(说明)
                         }
                     }
-                    .font(.callout)
+                    .font(.system(size: 13))
+                    .lineSpacing(5)
+                    .foregroundStyle(Self.状态条文字色)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -57,24 +74,76 @@ struct 录音标题栏: View {
                             Button("采用") {
                                 if 提交(标题) { 整理.取消标题建议(编号: 编号) }
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(标题状态按钮样式(.采用))
                             .accessibilityLabel("采用建议标题")
                         } else if case .失败 = 状态 {
                             Button("重试") { 整理.生成标题(编号: 编号, 稿: 稿) }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(标题状态按钮样式(.重试))
                         }
                         Button("取消") { 整理.取消标题建议(编号: 编号) }
-                            .buttonStyle(.borderless)
-                            .foregroundStyle(.secondary)
+                            .buttonStyle(标题状态按钮样式(.取消))
                     }
-                    .controlSize(.small)
                     .fixedSize()
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .frame(minHeight: 36)
-                .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.quaternary))
+                .padding(.leading, 10)
+                .padding(.trailing, 8)
+                .padding(.vertical, 6)
+                .background(Self.状态条底色, in: RoundedRectangle(cornerRadius: 7))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 7).strokeBorder(Self.状态条边线色)
+                }
+            }
+        }
+    }
+
+    private struct 标题状态按钮样式: ButtonStyle {
+        enum 类型 { case 采用, 重试, 取消 }
+
+        let 类型值: 类型
+        init(_ 类型值: 类型) { self.类型值 = 类型值 }
+
+        func makeBody(configuration: Configuration) -> some View {
+            按钮外观(类型值: 类型值, 配置: configuration)
+        }
+
+        private struct 按钮外观: View {
+            let 类型值: 类型
+            let 配置: Configuration
+            @Environment(\.isEnabled) private var 可用
+            @State private var 悬停 = false
+
+            var body: some View {
+                let 圆角 = RoundedRectangle(cornerRadius: 7)
+                配置.label
+                    .font(.system(size: 13))
+                    .foregroundStyle(文字色)
+                    .padding(.horizontal, 类型值 == .采用 ? 7 : 8)
+                    .frame(minHeight: 28)
+                    .background(底色, in: 圆角)
+                    .overlay {
+                        if 类型值 == .重试 { 圆角.strokeBorder(状态条边线色) }
+                    }
+                    .contentShape(圆角)
+                    .opacity(可用 ? 1 : 0.5)
+                    .onHover { 悬停 = $0 }
+            }
+
+            private var 文字色: Color {
+                switch 类型值 {
+                case .采用: .white
+                case .重试: 状态条文字色
+                case .取消: 悬停 || 配置.isPressed
+                    ? 状态条文字色 : Color(red: 89 / 255, green: 103 / 255, blue: 122 / 255)
+                }
+            }
+
+            private var 底色: Color {
+                let 高亮 = 悬停 || 配置.isPressed
+                switch 类型值 {
+                case .采用: return 高亮 ? Color(red: 20 / 255, green: 77 / 255, blue: 172 / 255) : 状态条蓝色
+                case .重试: return 高亮 ? Color(red: 244 / 255, green: 247 / 255, blue: 252 / 255) : .white
+                case .取消: return 高亮 ? Color(red: 232 / 255, green: 241 / 255, blue: 255 / 255) : .clear
+                }
             }
         }
     }
