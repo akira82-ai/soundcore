@@ -128,7 +128,7 @@ struct 录音标签选择器: View {
                 }
                 .onChange(of: 搜索) { 代理.scrollTo("标签选择器顶部", anchor: .top) }
             }
-            .frame(maxHeight: min(225, CGFloat(可选.count) * 行高 + 10))
+            .frame(minHeight: 0, maxHeight: 225)
             .layoutPriority(-1)
 
             if 显示建议 {
