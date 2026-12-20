@@ -103,10 +103,12 @@ import Testing
     let 控制器 = try 转录控制器(目录: 目录)
     #expect(转录.文字稿列表.isEmpty)
     #expect(控制器.文字稿列表[1]?.主题列表 == nil)
+    #expect(控制器.文字稿列表[1]?.阅读块列表.map(\.切片) == [0..<1, 1..<2])
     let 初次 = try 整理服务.解析主题(#"{"topics":[{"start":0,"title":"同一主题"}]}"#, 切片数: 2)
     await 控制器.生成主题(编号: 1) { _ in 初次 }
     let 重启 = try 转录控制器(目录: 目录)
     #expect(重启.文字稿列表[1]?.主题列表 == 初次)
+    #expect(重启.文字稿列表[1]?.阅读块列表.map(\.切片) == [0..<2])
     #expect(重启.文字稿列表[1]?.段落列表 == 原稿.段落列表)
     #expect(重启.文字稿列表[1]?.就近文字段落帧(秒数: 75) == 60)
     #expect(录音匣控制器.搜索文字稿(重启.文字稿列表, 关键词: "第二分钟")[1]?.开始帧 == 60)
@@ -124,4 +126,25 @@ import Testing
     await 控制器.生成主题(编号: 1) { _ in throw 整理错误("服务失败") }
     #expect(控制器.分组错误[1] == "服务失败")
     #expect(控制器.文字稿列表[1]?.主题列表 == 初次)
+}
+
+@Test func 阅读块只在主题和要点边界换段() throws {
+    let 段落列表 = (0..<7).map { 索引 -> 转录控制器.段落 in
+        let 开始 = Int64(索引) * 60
+        return 转录控制器.段落(开始帧: 开始, 结束帧: 开始 + 60, 文字: "第\(索引)片")
+    }
+    let 原稿 = 转录控制器.文字稿(采样率: 1, 段落列表: 段落列表)
+    let 存档对象 = try JSONSerialization.jsonObject(with: JSONEncoder().encode(原稿))
+    var 存档 = try #require(存档对象 as? [String: Any])
+    存档["主题列表"] = [
+        ["start": 0, "title": "分解工具", "subtopics": [
+            ["start": 0, "title": "解释和举例"], ["start": 2, "title": "进一步说明"]
+        ]],
+        ["start": 5, "title": "滚动式规划"]
+    ]
+    let 稿 = try JSONDecoder().decode(转录控制器.文字稿.self, from: JSONSerialization.data(withJSONObject: 存档))
+    #expect(稿.阅读块列表.map(\.切片) == [0..<2, 2..<5, 5..<7])
+    #expect(稿.阅读块列表.map(\.子标题) == ["解释和举例", "进一步说明", nil])
+    #expect(稿.段落列表 == 原稿.段落列表)
+    #expect(稿.就近文字段落帧(秒数: 70) == 60)
 }

@@ -22,6 +22,11 @@ public final class 转录控制器 {
     }
 
     public struct 文字稿: Codable, Sendable, Equatable {
+        public struct 阅读块: Equatable, Sendable {
+            public let 切片: Range<Int>
+            public let 子标题: String?
+        }
+
         public let 采样率: Double
         public var 段落列表: [段落]
         public fileprivate(set) var 主题列表: [主题]? = nil
@@ -29,6 +34,30 @@ public final class 转录控制器 {
         init(采样率: Double, 段落列表: [段落]) {
             self.采样率 = 采样率
             self.段落列表 = 段落列表
+        }
+
+        public var 阅读块列表: [阅读块] {
+            guard let 主题列表, 主题列表.first?.start == 0 else { return 逐片阅读块 }
+            var 结果: [阅读块] = []
+            for (索引, 主题) in 主题列表.enumerated() {
+                let 末尾 = 主题列表.dropFirst(索引 + 1).first?.start ?? 段落列表.count
+                guard 主题.start < 末尾, 末尾 <= 段落列表.count else { return 逐片阅读块 }
+                guard let 子段 = 主题.subtopics, !子段.isEmpty else {
+                    结果.append(阅读块(切片: 主题.start..<末尾, 子标题: nil))
+                    continue
+                }
+                guard 子段.first?.start == 主题.start else { return 逐片阅读块 }
+                for (子段索引, 子) in 子段.enumerated() {
+                    let 子段末尾 = 子段.dropFirst(子段索引 + 1).first?.start ?? 末尾
+                    guard 子.start < 子段末尾, 子段末尾 <= 末尾 else { return 逐片阅读块 }
+                    结果.append(阅读块(切片: 子.start..<子段末尾, 子标题: 子.title))
+                }
+            }
+            return 结果
+        }
+
+        private var 逐片阅读块: [阅读块] {
+            段落列表.indices.map { 阅读块(切片: $0..<($0 + 1), 子标题: nil) }
         }
 
         public var 有文字: Bool {
