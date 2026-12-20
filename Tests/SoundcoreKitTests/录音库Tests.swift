@@ -125,9 +125,45 @@ private func 用完就删(_ 目录: URL) {
     let 分组 = 控制器.分组(搜索: "", 仅加星: false)
     #expect(分组.count == 2)
     #expect(分组.first?.录音.first?.录制时间 == Date(timeIntervalSince1970: 1794449364))
-    #expect(分组.last?.日期 == nil)
+    #expect(分组.last?.日期 == .日期未知)
     #expect(控制器.分组(搜索: "42", 仅加星: false).first?.录音.map(\.id) == [42])
     #expect(控制器.分组(搜索: "", 仅加星: true).isEmpty)
+}
+
+@Test @MainActor func 录音按本地日期跨周跨月分组并计入搜索命中() throws {
+    let 目录 = try 临时录音目录()
+    defer { 用完就删(目录) }
+    let 日期格式 = ISO8601DateFormatter()
+    let 时间表 = [
+        "2026-04-08T00:30:00+08:00", "2026-04-08T08:00:00+08:00",
+        "2026-04-07T23:59:00+08:00", "2026-04-06T00:00:00+08:00",
+        "2026-04-05T23:59:00+08:00", "2026-04-01T00:30:00+08:00",
+        "2026-03-31T23:59:00+08:00", "2026-03-30T00:00:00+08:00",
+        "2026-03-29T23:59:00+08:00",
+    ]
+    var 索引 = try 时间表.enumerated().map { 序号, 字串 -> [String: Any] in
+        let 时间 = try #require(日期格式.date(from: 字串))
+        return ["编号": 序号 + 1, "时长": 1, "标记": [], "开始时间": 时间.timeIntervalSinceReferenceDate]
+    }
+    索引.append(["编号": 10, "时长": 1, "标记": []])
+    try JSONSerialization.data(withJSONObject: 索引).write(to: 目录.appendingPathComponent("录音索引.json"))
+    let 控制器 = 录音匣控制器(录音库: try 本机录音库(目录: 目录))
+    let 时区 = try #require(TimeZone(identifier: "Asia/Shanghai"))
+    let 八日 = try #require(日期格式.date(from: "2026-04-08T09:00:00+08:00"))
+    let 分组 = 控制器.分组(搜索: "", 仅加星: false, 现在: 八日, 时区: 时区)
+    #expect(分组.map(\.日期) == [.今天, .昨天, .本周, .本月, .更早, .日期未知])
+    #expect(分组.map { $0.录音.map(\.编号) } == [[2, 1], [3], [4], [5, 6], [7, 8, 9], [10]])
+
+    let 搜索组 = 控制器.分组(搜索: "录音 2", 仅加星: false, 现在: 八日, 时区: 时区,
+                         补充匹配: { $0.编号 == 4 })
+    #expect(搜索组.map(\.日期) == [.今天, .本周])
+    #expect(搜索组.map { $0.录音.map(\.编号) } == [[2], [4]])
+
+    let 一日 = try #require(日期格式.date(from: "2026-04-01T09:00:00+08:00"))
+    let 月初分组 = 控制器.分组(搜索: "", 仅加星: false, 现在: 一日, 时区: 时区,
+                           包含: { (6...9).contains($0.编号) })
+    #expect(月初分组.map(\.日期) == [.今天, .昨天, .本周, .更早])
+    #expect(月初分组.map { $0.录音.map(\.编号) } == [[6], [7], [8], [9]])
 }
 
 @Test @MainActor func 回收站跨重启保留内容并阻止同步重新添加() async throws {

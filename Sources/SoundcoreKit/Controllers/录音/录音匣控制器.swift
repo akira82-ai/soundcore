@@ -27,7 +27,15 @@ public final class 录音匣控制器 {
 
     public var 总数: Int { 录音库.列表.count }
 
-    public func 分组(搜索: String, 仅加星: Bool, 已删除: Bool = false, 包含: (本机录音库.条目) -> Bool = { _ in true }, 补充匹配: (本机录音库.条目) -> Bool = { _ in false }) -> [(日期: Date?, 录音: [本机录音库.条目])] {
+    public enum 日期组: String, CaseIterable {
+        case 今天, 昨天, 本周, 本月, 更早, 日期未知
+    }
+
+    public func 分组(
+        搜索: String, 仅加星: Bool, 已删除: Bool = false, 现在: Date = .now, 时区: TimeZone = .current,
+        包含: (本机录音库.条目) -> Bool = { _ in true },
+        补充匹配: (本机录音库.条目) -> Bool = { _ in false }
+    ) -> [(日期: 日期组, 录音: [本机录音库.条目])] {
         let 关键词 = 搜索.trimmingCharacters(in: .whitespacesAndNewlines)
         let 条目 = (已删除 ? 录音库.回收站 : 录音库.列表).filter {
             包含($0) && (!仅加星 || $0.已加星 == true) &&
@@ -36,11 +44,24 @@ public final class 录音匣控制器 {
             if $0.录制时间 == $1.录制时间 { return $0.编号 > $1.编号 }
             return ($0.录制时间 ?? .distantPast) > ($1.录制时间 ?? .distantPast)
         }
-        let 分组 = Dictionary(grouping: 条目) {
-            $0.录制时间.map { Calendar.current.startOfDay(for: $0) }
+        var 日历 = Calendar(identifier: .gregorian)
+        日历.timeZone = 时区
+        日历.firstWeekday = 2
+        let 今天 = 日历.dateInterval(of: .day, for: 现在)
+        let 昨天 = 今天.flatMap { 日历.dateInterval(of: .day, for: $0.start.addingTimeInterval(-1)) }
+        let 本周 = 日历.dateInterval(of: .weekOfYear, for: 现在)
+        let 本月 = 日历.dateInterval(of: .month, for: 现在)
+        let 分组 = Dictionary(grouping: 条目) { 条目 -> 日期组 in
+            guard let 日期 = 条目.录制时间 else { return .日期未知 }
+            if let 今天, 日期 >= 今天.start, 日期 < 今天.end { return .今天 }
+            if let 昨天, 日期 >= 昨天.start, 日期 < 昨天.end { return .昨天 }
+            if let 本周, let 今天, 日期 >= 本周.start, 日期 < 今天.start { return .本周 }
+            if let 本月, 日期 >= 本月.start, 日期 < 本月.end { return .本月 }
+            return .更早
         }
-        return 分组.keys.sorted { ($0 ?? .distantPast) > ($1 ?? .distantPast) }
-            .map { ($0, 分组[$0, default: []]) }
+        return 日期组.allCases.compactMap { 日期 in
+            分组[日期].map { (日期, $0) }
+        }
     }
 
     public nonisolated static func 搜索文字稿(

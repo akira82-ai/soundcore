@@ -7,6 +7,11 @@ struct 录音匣: View {
         case 未转录, 待整理, 已整理, 已删除, 加星
     }
 
+    private struct 折叠范围: Hashable {
+        let 范围: 范围
+        let 搜索中: Bool
+    }
+
     let 控制器: 录音匣控制器
     let 设备: 设备控制器
     let 转录: 转录控制器
@@ -28,7 +33,8 @@ struct 录音匣: View {
     @State private var 详情命中: 搜索定位?
     @State private var 定位序号 = 0
     @State private var 选中: UInt32?
-    @State private var 收起日期: Set<Date?> = []
+    @State private var 收起分组: [折叠范围: Set<录音匣控制器.日期组>] = [:]
+    @State private var 悬停分组: 录音匣控制器.日期组?
     @Environment(\.accessibilityReduceMotion) private var 减少动态效果
     @State private var 多选中 = false
     @State private var 勾选: Set<UInt32> = []
@@ -50,6 +56,8 @@ struct 录音匣: View {
     private let 蓝色 = Color(red: 24 / 255, green: 90 / 255, blue: 202 / 255)
 
     var body: some View {
+        let 当前折叠范围 = 折叠范围(范围: 当前范围, 搜索中: !搜索.isEmpty)
+        let 已收起 = 收起分组[当前折叠范围, default: []]
         let 录音状态 = 控制器.所有录音.reduce(into: [UInt32: 范围]()) {
             $0[$1.编号] = 主状态($1)
         }
@@ -131,10 +139,14 @@ struct 录音匣: View {
                                     }
                                 } else {
                                     ForEach(分组, id: \.日期) { 组 in
-                                        日期栏(组.日期, 编号: Set(组.录音.map(\.编号)))
-                                        if !收起日期.contains(组.日期) {
+                                        let 收起 = 已收起.contains(组.日期)
+                                        日期栏(组.日期, 编号: Set(组.录音.map(\.编号)), 收起: 收起) {
+                                            if 收起 { 收起分组[当前折叠范围, default: []].remove(组.日期) }
+                                            else { 收起分组[当前折叠范围, default: []].insert(组.日期) }
+                                        }
+                                        if !收起 {
                                             ForEach(组.录音) { 录音 in
-                                                录音行(录音, 已选: 条目?.id == 录音.id)
+                                                录音行(录音, 已选: 条目?.id == 录音.id, 分组: 组.日期)
                                             }
                                         }
                                     }
@@ -475,35 +487,54 @@ struct 录音匣: View {
         .accessibilityAddTraits(已选 ? .isSelected : [])
     }
 
-    private func 日期栏(_ 日期: Date?, 编号: Set<UInt32>) -> some View {
-        HStack(spacing: 6) {
-            Button {
-                if 收起日期.contains(日期) { 收起日期.remove(日期) }
-                else { 收起日期.insert(日期) }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(收起日期.contains(日期) ? "▸" : "▾")
-                    if !多选中 { Text(日期标题(日期)) }
+    private func 日期栏(_ 日期: 录音匣控制器.日期组, 编号: Set<UInt32>,
+                       收起: Bool, 切换折叠: @escaping () -> Void) -> some View {
+        let 间距: CGFloat = 6
+        let 箭头宽度: CGFloat = 8
+        let 复选框宽度: CGFloat = 13
+        return Button(action: 切换折叠) {
+            HStack(spacing: 间距) {
+                Text(收起 ? "▸" : "▾")
+                    .frame(width: 箭头宽度)
+                    .accessibilityHidden(true)
+                if 多选中 {
+                    Color.clear.frame(width: 复选框宽度, height: 1)
+                        .accessibilityHidden(true)
                 }
-                .frame(minHeight: 27)
-                .contentShape(Rectangle())
+                Text(日期.rawValue)
+                Spacer(minLength: 0)
+                Text("\(编号.count) 条").monospacedDigit()
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(收起日期.contains(日期) ? "展开" : "折叠")\(日期标题(日期))")
+            .frame(minHeight: 27)
+            .padding(.horizontal, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(收起 ? "展开" : "折叠")\(日期.rawValue)，\(编号.count) 条")
+        .overlay(alignment: .leading) {
             if 多选中 {
-                复选框(日期标题(日期), 编号: 编号, 显示标题: true)
+                复选框("全选\(日期.rawValue)", 编号: 编号)
+                    .frame(width: 复选框宽度)
+                    .padding(.leading, 8 + 箭头宽度 + 间距)
                     .transition(.opacity)
             }
-            Spacer()
-            Text(编号.count, format: .number).monospacedDigit()
         }
-        .padding(.horizontal, 8)
         .font(字体(12))
         .foregroundStyle(次要色)
+        .background {
+            if 悬停分组 == 日期 {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color(red: 244 / 255, green: 247 / 255, blue: 252 / 255))
+            }
+        }
+        .onHover { 悬停 in
+            if 悬停 { 悬停分组 = 日期 }
+            else if 悬停分组 == 日期 { 悬停分组 = nil }
+        }
         .padding(.top, 6)
     }
 
-    private func 录音行(_ 录音: 本机录音库.条目, 已选: Bool) -> some View {
+    private func 录音行(_ 录音: 本机录音库.条目, 已选: Bool, 分组: 录音匣控制器.日期组? = nil) -> some View {
         let 高亮行 = 多选中 ? 勾选.contains(录音.id) : 已选
         return Button {
             if 多选中 { 切换勾选([录音.id]); return }
@@ -524,8 +555,9 @@ struct 录音匣: View {
                     Text(高亮(录音.标题, 搜索: 搜索)).font(字体(14, .semibold)).lineLimit(1)
                     Spacer(minLength: 0)
                     if let 时间 = 录音.录制时间 {
-                        Text(时间.formatted(.dateTime.hour().minute()))
+                        Text(行内时间(时间, 分组: 分组))
                             .font(字体(12)).foregroundStyle(次要色)
+                            .fixedSize()
                     }
                 }
                 if let 段 = 命中(录音), let 稿 = 转录.文字稿列表[录音.编号] {
@@ -743,11 +775,14 @@ struct 录音匣: View {
         Duration.seconds(录音.时长).formatted(.time(pattern: .minuteSecond))
     }
 
-    private func 日期标题(_ 日期: Date?) -> String {
-        guard let 日期 else { return "日期未知" }
-        if Calendar.current.isDateInToday(日期) { return "今天" }
-        if Calendar.current.isDateInYesterday(日期) { return "昨天" }
-        return 日期.formatted(date: .abbreviated, time: .omitted)
+    private func 行内时间(_ 时间: Date, 分组: 录音匣控制器.日期组?) -> String {
+        guard let 分组 else { return 时间.formatted(.dateTime.hour().minute()) }
+        let 仅时间 = 多选中 || 分组 == .今天 || 分组 == .昨天
+        let 格式: Date.FormatString = 仅时间
+            ? "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
+            : "\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
+        return 时间.formatted(.verbatim(格式, locale: Locale(identifier: "en_US_POSIX"),
+                                      timeZone: .current, calendar: Calendar(identifier: .gregorian)))
     }
 }
 
