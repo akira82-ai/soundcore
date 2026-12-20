@@ -4,15 +4,28 @@ import SwiftUI
 struct 录音标签选择器: View {
     let 整理: 整理控制器
     let 键: 整理控制器.键
+    let 录音名: String
+    let 可用尺寸: CGSize
+    let 关闭: () -> Void
     @State private var 搜索 = ""
     @State private var 错误: String?
+    @State private var 反馈: String?
     @State private var 显示建议 = false
     @State private var 建议: [String] = []
     @State private var 建议中 = false
     @State private var 高亮: String?
+    @State private var 悬停: String?
     @FocusState private var 搜索聚焦: Bool
 
-    private var 输入: String { 搜索.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private let 正文色 = Color(red: 32 / 255, green: 39 / 255, blue: 53 / 255)
+    private let 次要色 = Color(red: 89 / 255, green: 103 / 255, blue: 122 / 255)
+    private let 蓝色 = Color(red: 24 / 255, green: 90 / 255, blue: 202 / 255)
+    private let 边线色 = Color(red: 224 / 255, green: 229 / 255, blue: 237 / 255)
+    private let 边框色 = Color(red: 218 / 255, green: 228 / 255, blue: 244 / 255)
+    private let 行高: CGFloat = 36
+    private var 输入: String {
+        搜索.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCompatibilityMapping
+    }
 
     var body: some View {
         let 已选 = Set(整理.标签(键))
@@ -27,71 +40,158 @@ struct 录音标签选择器: View {
         let 可选 = 选项 + (新建 ? [输入] : [])
         let 可用建议 = 建议.filter { !已选标识.contains(整理.标签标识($0)) }
 
-        VStack(alignment: .leading, spacing: 8) {
-            Text("管理\(键.类型.显示名称)标签").font(.headline)
-            HStack {
-                TextField("搜索或新建标签", text: $搜索)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(键.类型.显示名称)标签")
+                        .font(.custom("PingFang SC", size: 16).weight(.semibold))
+                        .frame(minHeight: 25)
+                        .accessibilityAddTraits(.isHeader)
+                    Text(录音名)
+                        .font(.custom("PingFang SC", size: 12))
+                        .foregroundStyle(次要色)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 19)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: 关闭) {
+                    Text("完成")
+                        .padding(.horizontal, 9)
+                        .frame(height: 32)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(边线色).allowsHitTesting(false) }
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .fixedSize()
+            }
+            .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16))
+
+            HStack(spacing: 6) {
+                TextField("搜索或新建标签", text: Binding(get: { 搜索 }, set: { 新值 in
+                    guard 新值 != 搜索 else { return }
+                    搜索 = 新值
+                    反馈 = nil
+                }))
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 8)
                     .frame(height: 34)
-                    .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.quaternary).allowsHitTesting(false) }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 7)
+                            .strokeBorder(搜索聚焦 ? 蓝色 : 边线色, lineWidth: 搜索聚焦 ? 2 : 1)
+                            .allowsHitTesting(false)
+                    }
                     .focused($搜索聚焦)
                     .onChange(of: 搜索) { 高亮 = nil }
                     .onSubmit {
-                        if let 名称 = 高亮 ?? 同名 ?? (新建 ? 输入 : 选项.first) { 切换(名称) }
+                        if let 名称 = 高亮 ?? 同名 ?? (新建 ? 输入 : 选项.first) {
+                            切换(名称, 清空搜索: 新建 && 名称 == 输入)
+                        }
                     }
                     .onKeyPress(.downArrow) { 移动(1, 可选); return .handled }
                     .onKeyPress(.upArrow) { 移动(-1, 可选); return .handled }
-                Button { 显示建议.toggle() } label: {
+                Button {
+                    反馈 = nil
+                    错误 = nil
+                    显示建议.toggle()
+                } label: {
                     Text("✦ AI 推荐")
                         .padding(.horizontal, 9)
                         .frame(height: 34)
-                        .background(Color.accentColor.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
-                        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(.quaternary).allowsHitTesting(false) }
+                        .background(Color(red: 243 / 255, green: 247 / 255, blue: 1), in: RoundedRectangle(cornerRadius: 7))
+                        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(边线色).allowsHitTesting(false) }
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
+                .fixedSize()
+                .foregroundStyle(蓝色)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 18)
+
             ScrollViewReader { 代理 in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 3) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         Color.clear.frame(height: 0).id("标签选择器顶部").accessibilityHidden(true)
-                        ForEach(选项, id: \.self) { 名称 in
+                        ForEach(可选, id: \.self) { 名称 in
+                            let 新标签 = 新建 && 名称 == 输入
                             let 已添加 = 已选标识.contains(整理.标签标识(名称))
-                            选项行(名称, 标题: 名称, 尾部: 已添加 ? "✓ 已添加" : "添加")
-                                .accessibilityAddTraits(已添加 ? .isSelected : [])
+                            选项行(名称, 标题: 新标签 ? "＋ 新建并添加「\(名称)」" : 名称,
+                                已添加: 新标签 ? nil : 已添加)
                         }
-                        if 新建 { 选项行(输入, 标题: "＋ 新建并添加「\(输入)」", 尾部: "").id(输入) }
                     }
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 10)
                 }
                 .onChange(of: 高亮) { _, 当前 in
                     if let 当前 { 代理.scrollTo(当前) }
                 }
                 .onChange(of: 搜索) { 代理.scrollTo("标签选择器顶部", anchor: .top) }
             }
-            .frame(maxHeight: 225)
+            .frame(maxHeight: min(225, CGFloat(可选.count) * 行高 + 10))
+            .layoutPriority(-1)
+
             if 显示建议 {
-                Text("AI 建议").font(.caption).foregroundStyle(.secondary)
-                if 建议中 { ProgressView().controlSize(.small) }
-                else if 可用建议.isEmpty && 错误 == nil { Text("没有待添加的建议").font(.caption) }
-                ForEach(可用建议, id: \.self) { 名称 in
-                    Button("＋ \(名称)\(目录.contains(名称) ? "" : " · 新建")") {
-                        切换(名称)
+                边线色.frame(height: 1).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("AI 建议").fontWeight(.semibold)
+                    if 建议中 {
+                        ProgressView().controlSize(.small).accessibilityLabel("正在推荐标签")
+                    } else if 可用建议.isEmpty && 错误 == nil {
+                        Text("没有待添加的建议").foregroundStyle(次要色)
+                    } else {
+                        HStack(spacing: 4) {
+                            ForEach(可用建议, id: \.self) { 名称 in
+                                Button {
+                                    切换(名称, 清空搜索: true)
+                                } label: {
+                                    Text("＋ \(名称)\(目录.contains(名称) ? "" : " · 新建")")
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 7)
+                                        .background(.white, in: RoundedRectangle(cornerRadius: 7))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 7).strokeBorder(边线色).allowsHitTesting(false)
+                                        }
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(蓝色)
+                            }
+                        }
                     }
                 }
+                .font(.custom("PingFang SC", size: 12))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            Text(错误 ?? (输入.count > 5 ? "标签名称最多 5 个字" : "已添加 \(已选.count) 个标签"))
-                .font(.caption).foregroundStyle(错误 == nil ? Color.secondary : .red)
+
+            边线色.frame(height: 1).accessibilityHidden(true)
+            Text(错误 ?? 反馈 ?? (输入.count > 5 ? "标签名称最多 5 个字" : "已添加 \(已选.count) 个标签"))
+                .font(.custom("PingFang SC", size: 12))
+                .foregroundStyle(错误 == nil ? 次要色 : .red)
+                .frame(minHeight: 19)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
         }
-        .padding(12)
-        .frame(width: 300)
-        .onAppear { 搜索聚焦 = true }
+        .font(.custom("PingFang SC", size: 14))
+        .foregroundStyle(正文色)
+        .padding(1)
+        .frame(width: min(422, max(0, 可用尺寸.width - 28)))
+        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(边框色).allowsHitTesting(false) }
+        .shadow(color: Color(red: 26 / 255, green: 49 / 255, blue: 86 / 255).opacity(0.25), radius: 30, y: 20)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(键.类型.显示名称)标签")
+        .onAppear {
+            DispatchQueue.main.async { 搜索聚焦 = true }
+        }
         .task(id: 显示建议) {
             guard 显示建议 else { return }
             建议中 = true
             建议 = []
             错误 = nil
-            defer { 建议中 = false }
+            defer { if !Task.isCancelled { 建议中 = false } }
             do {
                 let 候选 = try await 整理.推荐标签(键)
                 if !Task.isCancelled { 建议 = 候选 }
@@ -101,31 +201,48 @@ struct 录音标签选择器: View {
         }
     }
 
-    private func 选项行(_ 名称: String, 标题: String, 尾部: String) -> some View {
-        Button { 切换(名称) } label: {
-            HStack {
+    private func 选项行(_ 名称: String, 标题: String, 已添加: Bool?) -> some View {
+        Button { 切换(名称, 清空搜索: 已添加 == nil) } label: {
+            HStack(spacing: 8) {
                 Text(标题)
                 Spacer()
-                Text(尾部).foregroundStyle(.secondary)
+                if let 已添加 {
+                    Text(已添加 ? "✓ 已添加" : "添加")
+                        .font(.custom("PingFang SC", size: 12))
+                        .foregroundStyle(已添加 ? 蓝色 : 次要色)
+                }
             }
-            .padding(5)
+            .padding(.horizontal, 10)
+            .frame(height: 行高)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(高亮 == 名称 ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 4))
+        .background(高亮 == 名称 || 悬停 == 名称
+                    ? Color(red: 238 / 255, green: 245 / 255, blue: 1) : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .onHover { 正在悬停 in
+            if 正在悬停 { 悬停 = 名称 }
+            else if 悬停 == 名称 { 悬停 = nil }
+        }
+        .accessibilityAddTraits(已添加 == true ? .isSelected : [])
     }
 
     private func 移动(_ 偏移: Int, _ 选项: [String]) {
         guard !选项.isEmpty else { return }
-        let 位置 = 高亮.flatMap { 选项.firstIndex(of: $0) } ?? (偏移 > 0 ? -1 : 选项.count)
-        高亮 = 选项[(位置 + 偏移 + 选项.count) % 选项.count]
+        let 位置 = 高亮.flatMap { 选项.firstIndex(of: $0) } ?? -1
+        let 下一个 = 位置 + 偏移
+        if 选项.indices.contains(下一个) { 高亮 = 选项[下一个] }
+        else if 下一个 < 0 { 高亮 = nil }
     }
 
-    private func 切换(_ 名称: String) {
+    private func 切换(_ 名称: String, 清空搜索: Bool) {
         do {
+            let 标识 = 整理.标签标识(名称)
+            let 原先已添加 = 整理.标签(键).contains { 整理.标签标识($0) == 标识 }
             try 整理.切换标签(名称, 于: 键)
+            if 清空搜索 { 搜索 = "" }
             高亮 = nil
             错误 = nil
+            反馈 = 原先已添加 ? "已移除「\(名称)」" : "已添加「\(名称)」"
         } catch { 错误 = error.localizedDescription }
     }
 }

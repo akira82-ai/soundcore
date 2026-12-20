@@ -19,6 +19,7 @@ struct 录音匣: View {
     @State private var 刚完成: 本机录音库.条目?
     @State private var 当前范围: 范围 = .全部
     @State private var 显示全部标签 = false
+    @State private var 编辑标签键: 整理控制器.键?
     @State private var 当前标签: String?
     @State private var 标签筛选: 整理控制器.类型?
     @State private var 标签定位 = 0
@@ -86,6 +87,10 @@ struct 录音匣: View {
         let 已完成条目 = 刚完成.flatMap { 完成 in 控制器.所有录音.first { $0.编号 == 完成.编号 } }
         let 条目 = 当前标签 == nil ? (已完成条目 ?? 当前录音(列表))
             : 控制器.所有录音.first { $0.编号 == 当前结果?.编号 }
+        let 编辑标签条目 = 编辑标签键.flatMap { 键 in
+            控制器.所有录音.first { $0.编号 == 键.编号 && $0.删除 == nil }
+        }
+        let 显示标签弹窗 = 显示全部标签 || 编辑标签条目 != nil
 
         GeometryReader { 几何 in
             let 窄窗 = 几何.size.width <= 820
@@ -168,29 +173,38 @@ struct 录音匣: View {
                        窄详情: 几何.size.width - 左栏宽度 - 列表宽度 - 2 * 边距 <= 330)
                 }
             }
-            .disabled(显示全部标签)
-            .accessibilityHidden(显示全部标签)
+            .disabled(显示标签弹窗)
+            .accessibilityHidden(显示标签弹窗)
             .overlay {
-                if 显示全部标签 {
+                if 显示标签弹窗 {
                     ZStack {
                         Color(red: 29 / 255, green: 53 / 255, blue: 86 / 255).opacity(0.17)
                             .ignoresSafeArea()
                             .onTapGesture { }
                             .accessibilityHidden(true)
-                        全部录音标签(整理: 整理, 标签: 标签目录, 计数: 标签计数,
+                        if let 键 = 编辑标签键, let 条目 = 编辑标签条目 {
+                            录音标签选择器(整理: 整理, 键: 键, 录音名: 条目.标题,
+                                        可用尺寸: 几何.size, 关闭: { 显示标签选择器(nil) })
+                                .transition(.opacity.combined(with: .offset(y: 5)))
+                        } else if 显示全部标签 {
+                            全部录音标签(整理: 整理, 标签: 标签目录, 计数: 标签计数,
                                  列表高度: min(288, max(36, 几何.size.height - 176)),
                                  关闭: { 显示全部标签 = false },
                                  查看: { 名称 in 显示全部标签 = false; 打开标签(名称) },
                                  删除完成: { 名称 in
-                            if let 当前标签, 名称.contains(当前标签) {
-                                self.当前标签 = nil
-                                当前范围 = .全部
-                                重置范围搜索()
-                            }
-                        })
+                                if let 当前标签, 名称.contains(当前标签) {
+                                    self.当前标签 = nil
+                                    当前范围 = .全部
+                                    重置范围搜索()
+                                }
+                            })
+                        }
                     }
                 }
             }
+        }
+        .onChange(of: 编辑标签条目?.编号) { _, 编号 in
+            if 编号 == nil { 编辑标签键 = nil }
         }
         .onChange(of: 当前可选) { _, 当前 in 勾选.formIntersection(当前) }
         .confirmationDialog("彻底删除 \(待彻底删除?.count ?? 0) 条录音？", isPresented: Binding(
@@ -217,6 +231,12 @@ struct 录音匣: View {
         .font(字体(14))
         .tint(蓝色)
         .environment(\.colorScheme, .light)
+    }
+
+    private func 显示标签选择器(_ 键: 整理控制器.键?) {
+        withAnimation(减少动态效果 ? nil : .easeOut(duration: 0.14)) {
+            编辑标签键 = 键
+        }
     }
 
     private func 主状态(_ 条目: 本机录音库.条目) -> 范围 {
@@ -739,6 +759,7 @@ struct 录音匣: View {
                         编号: 条目.编号, 转录: 转录, 整理: 整理, 搜索: 定位?.搜索 ?? "",
                         初始整理页: 标签页 ?? (当前范围 == .待整理 ? 待整理项(条目.编号).first : nil),
                         标签页: 标签页, 标签定位: 标签定位, 打开标签: 打开标签,
+                        编辑标签键: 编辑标签键, 编辑标签: 显示标签选择器,
                         命中帧: 定位?.帧, 搜索定位序号: 定位?.序号
                     )
                     .id(条目.编号)

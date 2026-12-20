@@ -36,6 +36,8 @@ struct 录音回听: View {
     let 标签页: 整理控制器.类型?
     let 标签定位: Int
     let 打开标签: (String) -> Void
+    let 编辑标签键: 整理控制器.键?
+    let 编辑标签: (整理控制器.键) -> Void
     let 命中帧: Int64?
     let 搜索定位序号: Int?
     @State private var 显示转录设置 = false
@@ -250,7 +252,8 @@ struct 录音回听: View {
         return VStack(alignment: .leading, spacing: 10) {
             状态栏 {
                 if 已有 {
-                    录音标签栏(整理: 整理, 键: 键, 打开标签: 打开标签)
+                    录音标签栏(标签: 整理.标签(键), 选择器已打开: 编辑标签键 == 键,
+                          打开标签: 打开标签, 编辑标签: { 编辑标签(键) })
                 } else if !忙 && 错误 == nil {
                     if !有文字稿 {
                         Text("转录完成后才能\(首次)")
