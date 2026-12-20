@@ -28,30 +28,53 @@ struct 录音标题栏: View {
             }
             if let 保存错误 { 异常提示("标题保存失败 · \(保存错误)") }
             if let 状态 = 整理.标题建议列表[编号] {
-                VStack(alignment: .leading, spacing: 6) {
-                    switch 状态 {
-                    case .生成中:
-                        ProgressView("正在生成标题…").controlSize(.small)
-                    case let .候选(标题):
-                        Text("AI 建议标题").font(.headline)
-                        Text(标题).fixedSize(horizontal: false, vertical: true)
-                    case let .失败(说明):
-                        Text("标题生成失败 · \(说明)").fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Group {
+                        switch 状态 {
+                        case .生成中:
+                            HStack(spacing: 6) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .accessibilityHidden(true)
+                                Text("正在生成标题…")
+                            }
+                        case let .候选(候选标题):
+                            Text(候选标题)
+                                .fontWeight(.semibold)
+                                .accessibilityLabel("AI 建议标题：\(候选标题)")
+                        case let .失败(说明):
+                            Text("生成失败，已保留原标题")
+                                .foregroundStyle(.red)
+                                .help(说明)
+                        }
                     }
-                    HStack {
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    HStack(spacing: 4) {
                         if case let .候选(标题) = 状态 {
-                            Button("使用此标题") {
+                            Button("采用") {
                                 if 提交(标题) { 整理.取消标题建议(编号: 编号) }
                             }
-                        }
-                        if case .失败 = 状态 {
+                            .buttonStyle(.borderedProminent)
+                            .accessibilityLabel("采用建议标题")
+                        } else if case .失败 = 状态 {
                             Button("重试") { 整理.生成标题(编号: 编号, 稿: 稿) }
+                                .buttonStyle(.bordered)
                         }
                         Button("取消") { 整理.取消标题建议(编号: 编号) }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
                     }
+                    .controlSize(.small)
+                    .fixedSize()
                 }
-                .padding(8)
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .frame(minHeight: 36)
+                .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(.quaternary))
             }
         }
     }
