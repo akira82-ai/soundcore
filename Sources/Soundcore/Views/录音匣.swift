@@ -318,7 +318,7 @@ struct 录音匣: View {
 
         return HStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("Soundcore")
+                Text("声笺")
                     .font(.system(size: 20, weight: .bold))
                 版本更新按钮()
             }
