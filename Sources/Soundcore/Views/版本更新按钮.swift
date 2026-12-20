@@ -6,25 +6,30 @@ struct 版本更新按钮: View {
     var body: some View {
         if let 版本号 = 更新.版本号 {
             Button(action: 更新.执行当前操作) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(标题(版本号))
-                        .lineLimit(1)
-                        .monospacedDigit()
-                    if 更新.当前状态 == .下载中 {
-                        if let 百分比 = 更新.下载百分比 {
-                            ProgressView(value: Double(百分比), total: 100)
-                                .accessibilityLabel("下载进度")
-                        } else {
-                            ProgressView().progressViewStyle(.linear)
-                                .accessibilityLabel("正在下载")
+                Text(标题(版本号))
+                    .lineLimit(1)
+                    .monospacedDigit()
+                    .font(.system(size: 11))
+                    .foregroundStyle(文字色)
+                    .padding(.horizontal, 4)
+                    .frame(width: 更新.可检查 ? 94 : nil, height: 27, alignment: .leading)
+                    .overlay(alignment: .bottom) {
+                        if 更新.当前状态 == .下载中 {
+                            Group {
+                                if let 百分比 = 更新.下载百分比 {
+                                    ProgressView(value: Double(百分比), total: 100)
+                                        .accessibilityLabel("下载进度")
+                                } else {
+                                    ProgressView().progressViewStyle(.linear)
+                                        .accessibilityLabel("正在下载")
+                                }
+                            }
+                            .controlSize(.small)
+                            .padding(.horizontal, 4)
+                            .offset(y: 2)
                         }
                     }
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(文字色)
-                .padding(.horizontal, 4)
-                .frame(width: 更新.可检查 ? 94 : nil, height: 27, alignment: .leading)
-                .contentShape(Rectangle())
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(!更新.可检查 || 正在处理)

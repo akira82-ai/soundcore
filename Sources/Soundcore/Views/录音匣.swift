@@ -99,7 +99,7 @@ struct 录音匣: View {
             let 列表宽度: CGFloat = 窄窗 ? 215 : 290
             let 边距 = min(36, max(15, 几何.size.width * 0.03))
             VStack(spacing: 0) {
-                顶栏(窄窗: 窄窗)
+                顶栏(宽度: 几何.size.width, 窄窗: 窄窗)
                 HStack(spacing: 0) {
                     左栏(窄窗: 窄窗, 状态计数: 状态计数, 标签目录: 标签目录, 标签计数: 标签计数).frame(width: 左栏宽度 - 1)
                     竖线
@@ -311,17 +311,24 @@ struct 录音匣: View {
         整理.待整理(编号, 转录.文字稿列表[编号])
     }
 
-    private func 顶栏(窄窗: Bool) -> some View {
-        HStack(spacing: 9) {
+    private func 顶栏(宽度: CGFloat, 窄窗: Bool) -> some View {
+        let 边距: CGFloat = 18
+        let 搜索宽度: CGFloat = 窄窗 ? 320 : 365
+        let 品牌区宽度 = max(225, (宽度 - 2 * 边距 - 搜索宽度) / 2)
+
+        return HStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("Soundcore")
                     .font(.system(size: 20, weight: .bold))
                 版本更新按钮()
             }
             .fixedSize(horizontal: true, vertical: false)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(width: 品牌区宽度, alignment: .leading)
             HStack(spacing: 6) {
-                Text("⌕").accessibilityHidden(true)
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16))
+                    .foregroundStyle(次要色)
+                    .accessibilityHidden(true)
                 录音搜索框(输入: Binding(get: { 搜索输入 }, set: { 输入 in 更新搜索输入(输入) })) { 提交搜索() }
                 if 正在搜索 {
                     ProgressView().controlSize(.small)
@@ -334,16 +341,16 @@ struct 录音匣: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(width: 窄窗 ? 320 : 365, height: 38)
+            .frame(width: 搜索宽度, height: 38)
             .background(Color(red: 237 / 255, green: 242 / 255, blue: 249 / 255),
                         in: RoundedRectangle(cornerRadius: 8))
             .overlay {
                 RoundedRectangle(cornerRadius: 8).strokeBorder(边线色)
                     .allowsHitTesting(false)
             }
-            Color.clear.frame(maxWidth: .infinity).accessibilityHidden(true)
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, 边距)
         .frame(height: 63)
         .background(Color(red: 248 / 255, green: 250 / 255, blue: 253 / 255))
         .overlay(alignment: .bottom) { 横线 }
