@@ -283,12 +283,7 @@ struct 录音匣: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("Soundcore")
                     .font(.system(size: 20, weight: .bold))
-                if let 版本号 = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                    Text(verbatim: "v\(版本号)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(次要色)
-                        .accessibilityLabel("版本 \(版本号)")
-                }
+                版本更新按钮()
             }
             .fixedSize(horizontal: true, vertical: false)
             .frame(maxWidth: .infinity, alignment: .leading)

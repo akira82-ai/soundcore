@@ -138,7 +138,7 @@ struct 录音豆状态卡: View {
 
     private func 电量(_ 标题: String, 图片: String, 百分比: Int?) -> some View {
         HStack(spacing: 2) {
-            if let 地址 = Bundle.module.url(forResource: 图片, withExtension: "png"),
+            if let 地址 = Bundle.录音匣资源.url(forResource: 图片, withExtension: "png"),
                let 图 = NSImage(contentsOf: 地址) {
                 Image(nsImage: 图).resizable().scaledToFit()
                     .frame(width: 13, height: 16)

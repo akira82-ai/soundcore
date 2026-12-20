@@ -6,6 +6,7 @@ import SwiftUI
 // 从命令行直接启动时窗口不会自己到前台，出现后手动激活一次。
 @main
 struct 应用入口: App {
+    @NSApplicationDelegateAdaptor(版本更新控制器.self) private var 更新
     @State private var 设备: 设备控制器
     private let 录音目录: URL
     private let 整理: 整理控制器
@@ -44,6 +45,7 @@ struct 应用入口: App {
     var body: some Scene {
         WindowGroup("录音匣") {
             录音匣(控制器: 录音匣控制器, 设备: 设备, 转录: 转录, 整理: 整理)
+                .environmentObject(更新)
                 .frame(minWidth: 680, minHeight: 520)
                 .onAppear {
                     转录.刷新密钥状态()
@@ -59,7 +61,7 @@ struct 应用入口: App {
             }
         }
         Settings {
-            应用设置(设备: 设备, 转录: 转录)
+            应用设置(设备: 设备, 转录: 转录).environmentObject(更新)
         }
         Window("转录设置", id: "转录设置") {
             转录设置窗口(转录: 转录)
@@ -71,4 +73,14 @@ struct 应用入口: App {
                 .onAppear { MainActor.assumeIsolated { NSApp.activate(ignoringOtherApps: true) } }
         }
     }
+}
+
+extension Bundle {
+    static let 录音匣资源: Bundle = {
+        if let 地址 = main.url(forResource: "Soundcore_Soundcore", withExtension: "bundle"),
+           let 资源包 = Bundle(url: 地址) {
+            return 资源包
+        }
+        return .module
+    }()
 }

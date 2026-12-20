@@ -35,7 +35,7 @@ private struct 文稿网页: NSViewRepresentable {
         let 网页 = 摘要网页(frame: .zero, configuration: 配置)
         网页.underPageBackgroundColor = .clear
         网页.navigationDelegate = context.coordinator
-        let 入口 = Bundle.module.resourceURL!
+        let 入口 = Bundle.录音匣资源.resourceURL!
             .appendingPathComponent("摘要编辑器/index.html")
         context.coordinator.入口 = 入口
         网页.loadFileURL(入口, allowingReadAccessTo: 入口.deletingLastPathComponent())

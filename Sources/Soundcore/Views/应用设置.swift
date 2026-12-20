@@ -2,6 +2,7 @@ import SoundcoreKit
 import SwiftUI
 
 struct 应用设置: View {
+    @EnvironmentObject private var 更新: 版本更新控制器
     let 设备: 设备控制器
     let 转录: 转录控制器
     @State private var 更换转录密钥 = false
@@ -15,6 +16,9 @@ struct 应用设置: View {
 
     var body: some View {
         Form {
+            if 更新.可检查 {
+                Toggle("自动检查更新", isOn: Binding(get: { 更新.自动检查 }, set: { 更新.设置自动检查($0) }))
+            }
             Toggle("自动同步", isOn: Binding(get: { 设备.自动同步开启 }, set: { 设备.设置自动同步($0) }))
             LabeledContent("DeepSeek 转录") {
                 Text(转录.已配置密钥 ? "已配置" : "未配置").foregroundStyle(.secondary)

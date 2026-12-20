@@ -55,3 +55,8 @@ Scripts/summary-editor.js 为打包入口，沿用录音匣 v12.7.0 原型的工
   esbuild summary-editor.js --bundle --minify --format=iife --legal-comments=linked --outfile=crepe.js
 将生成的 JS、CSS 和通知文件放入 Sources/Soundcore/Resources/摘要编辑器/。
 编辑器及打包依赖的许可证随资源一起分发，见同目录的 licenses.txt 和 crepe.js.LEGAL.txt。
+
+App 版本更新
+------------
+版本更新使用 Sparkle 2.10.1（https://github.com/sparkle-project/Sparkle）。
+打包时随 App 分发 Sparkle 官方发布包中的 LICENSE。
