@@ -215,17 +215,21 @@ struct 录音匣: View {
                     }
                 }
             }
-            .overlay(alignment: .topTrailing) {
-                if 显示备份 {
-                    ZStack(alignment: .topTrailing) {
-                        Rectangle()
-                            .fill(.clear)
-                            .contentShape(Rectangle())
-                            .onTapGesture { 显示备份 = false }
-                            .accessibilityHidden(true)
-                        本地备份面板(备份: 备份) { 显示备份 = false }
-                            .padding(.top, 54)
-                            .padding(.trailing, 18)
+            .overlayPreferenceValue(备份按钮位置.self) { 位置 in
+                if 显示备份, let 位置 {
+                    GeometryReader { 面板 in
+                        let 按钮 = 面板[位置]
+                        let 顶部 = 按钮.maxY + 8
+                        ZStack(alignment: .topTrailing) {
+                            Rectangle()
+                                .fill(.clear)
+                                .contentShape(Rectangle())
+                                .onTapGesture { 显示备份 = false }
+                                .accessibilityHidden(true)
+                            本地备份面板(备份: 备份) { 显示备份 = false }
+                                .padding(.top, 顶部)
+                                .padding(.trailing, 面板.size.width - 按钮.maxX)
+                        }
                     }
                 }
             }
@@ -395,7 +399,7 @@ struct 录音匣: View {
                     .allowsHitTesting(false)
             }
             Spacer(minLength: 8)
-            本地备份按钮(备份: 备份, 仅图标: 宽度 < 705, 展开: $显示备份)
+            本地备份按钮(备份: 备份, 仅图标: 宽度 <= 650, 展开: $显示备份)
         }
         .padding(.horizontal, 边距)
         .frame(height: 63)
