@@ -54,7 +54,16 @@ private func 建测试库() throws -> (根: URL, 源: URL, 目标: URL, 库: 本
     #expect(Set(清单.文件列表.map(\.路径)) == [
         "录音/录音索引.json", "录音/1.ogg", "录音/1.wav", "录音/2.ogg", "录音/2.wav", "文字稿/1.json", "整理/1.json"
     ])
+    #expect(清单.包含原始音频 == true)
     #expect(!FileManager.default.fileExists(atPath: 快照.快照.path))
+
+    let 无音频快照 = try 库.备份快照(应用目录: 源, 时间: .now, 包含原始音频: false)
+    let 无音频备份 = try await 无音频快照.写入(目标: 目标) { _ in }
+    let 无音频清单 = try 解码器.decode(录音库备份.清单.self, from: Data(contentsOf: 无音频备份.appendingPathComponent("manifest.json")))
+    #expect(无音频清单.包含原始音频 == false)
+    #expect(Set(无音频清单.文件列表.map(\.路径)) == ["录音/录音索引.json", "文字稿/1.json", "整理/1.json"])
+    try #expect(FileManager.default.contentsOfDirectory(atPath: 无音频备份.appendingPathComponent("录音").path) == ["录音索引.json"])
+    try #expect(Data(contentsOf: 无音频备份.appendingPathComponent("整理/1.json")) == 整理)
 }
 
 @Test @MainActor func 写入失败清除半成品并保留旧备份() async throws {
@@ -83,9 +92,12 @@ private func 建测试库() throws -> (根: URL, 源: URL, 目标: URL, 库: 本
     let 偏好 = try #require(UserDefaults(suiteName: 偏好名))
     defer { 偏好.removePersistentDomain(forName: 偏好名) }
     let 备份 = 备份控制器(录音库: 库, 应用目录: 源, 偏好: 偏好)
+    #expect(备份.当前配置.保留份数 == 5)
     var 配置 = 备份.当前配置
     配置.目录 = 目标.path
     配置.自动 = true
+    配置.保留份数 = nil
+    配置.不备份原始音频 = true
     try 备份.保存(配置)
 
     let 未来 = Date.now.addingTimeInterval(3 * 24 * 3600)
@@ -94,13 +106,53 @@ private func 建测试库() throws -> (根: URL, 源: URL, 目标: URL, 库: 本
     备份.立即备份()
     备份.检查每日计划(现在: 未来)
     for _ in 0..<200 where 备份.正在备份 { try await Task.sleep(for: .milliseconds(10)) }
-    guard case .成功(自动: true) = 备份.当前状态 else {
+    guard case .成功(自动: true, 无原始音频: true, 清理提示: nil) = 备份.当前状态 else {
         Issue.record("补做自动备份没有成功：\(备份.当前状态)")
         return
     }
     let 再开 = 备份控制器(录音库: 库, 应用目录: 源, 偏好: 偏好)
+    #expect(再开.当前配置.保留份数 == nil)
+    #expect(再开.当前配置.不备份原始音频)
     再开.检查每日计划(现在: 未来)
     #expect(!再开.正在备份)
     #expect(再开.上次成功 == 备份.上次成功)
     try #expect(FileManager.default.contentsOfDirectory(atPath: 目标.path).count == 1)
+}
+
+@Test @MainActor func 超额时含音频和无音频共用份数并保留其他文件() async throws {
+    let (根, 源, 目标, 库) = try 建测试库()
+    defer { try? FileManager.default.removeItem(at: 根) }
+    let 文件管理 = FileManager.default
+    let 现在 = Date.now
+    var 发布目录: [URL] = []
+    for 序号 in 0..<7 {
+        let 快照 = try 库.备份快照(应用目录: 源, 时间: 现在.addingTimeInterval(Double(序号 - 7)),
+                                包含原始音频: 序号.isMultiple(of: 2))
+        发布目录.append(try await 快照.写入(目标: 目标) { _ in })
+    }
+    let 旧清单 = 发布目录[0].appendingPathComponent("manifest.json")
+    var 旧清单内容 = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: 旧清单)) as? [String: Any])
+    旧清单内容["格式版本"] = 1
+    旧清单内容["包含原始音频"] = nil
+    try JSONSerialization.data(withJSONObject: 旧清单内容).write(to: 旧清单, options: .atomic)
+    let 其他 = 目标.appendingPathComponent("声笺备份-其他文件")
+    let 仅模仿目录名 = 目标.appendingPathComponent(发布目录[0].lastPathComponent.replacingOccurrences(
+        of: String(发布目录[0].lastPathComponent.suffix(36)), with: UUID().uuidString))
+    let 半成品 = 目标.appendingPathComponent(".声笺备份-测试.partial")
+    for 目录 in [其他, 仅模仿目录名, 半成品] {
+        try 文件管理.createDirectory(at: 目录, withIntermediateDirectories: false)
+    }
+    let 链接 = 目标.appendingPathComponent(发布目录[1].lastPathComponent.replacingOccurrences(
+        of: String(发布目录[1].lastPathComponent.suffix(36)), with: UUID().uuidString))
+    try 文件管理.createSymbolicLink(at: 链接, withDestinationURL: 发布目录[1])
+
+    let 新备份 = try #require(发布目录.last)
+    var 移走: [String] = []
+    try 录音库备份.移走超额备份(目标: 目标, 保留份数: 5, 新备份: 新备份) { 地址 in
+        try 文件管理.moveItem(at: 地址, to: 根.appendingPathComponent(地址.lastPathComponent))
+        移走.append(地址.lastPathComponent)
+    }
+    #expect(移走 == 发布目录.prefix(2).map(\.lastPathComponent))
+    try #expect(Set(文件管理.contentsOfDirectory(atPath: 目标.path)) ==
+                Set((Array(发布目录.suffix(5)) + [其他, 仅模仿目录名, 半成品, 链接]).map(\.lastPathComponent)))
 }

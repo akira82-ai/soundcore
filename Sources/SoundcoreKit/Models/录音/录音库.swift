@@ -187,17 +187,17 @@ public final class 本机录音库: 录音库 {
         索引 = 新索引
     }
 
-    func 备份快照(应用目录: URL, 时间: Date) throws -> 录音库备份 {
+    func 备份快照(应用目录: URL, 时间: Date, 包含原始音频: Bool = true) throws -> 录音库备份 {
         let 可备份 = 索引.filter { $0.删除 != .已清理 }
         let 编号 = 可备份.map(\.编号)
-        guard 正在写入.isDisjoint(with: 编号) else {
+        guard !包含原始音频 || 正在写入.isDisjoint(with: 编号) else {
             throw 备份错误(说明: "录音正在同步写入，请稍后重试备份。")
         }
         guard !可备份.contains(where: { $0.删除 == .清理中 }) else {
             throw 备份错误(说明: "有录音尚未完成清理，请处理后重试备份。")
         }
         return try 录音库备份.建快照(应用目录: 应用目录, 索引: JSONEncoder().encode(索引),
-                                  音频编号: 编号, 创建时间: 时间)
+                                  录音编号: 编号, 创建时间: 时间, 包含原始音频: 包含原始音频)
     }
 
     private func 存索引(_ 要存的: [条目]) throws {

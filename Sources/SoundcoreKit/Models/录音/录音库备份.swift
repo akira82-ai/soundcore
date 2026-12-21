@@ -17,10 +17,12 @@ struct 录音库备份: Sendable {
         let 格式版本: Int
         let 创建时间: Date
         let 文件列表: [文件]
+        let 包含原始音频: Bool?
     }
 
     let 快照: URL
     let 创建时间: Date
+    let 包含原始音频: Bool
 
     static func 检查目标(_ 目标: URL, 应用目录: URL) throws -> URL {
         let 目录 = 目标.standardizedFileURL.resolvingSymlinksInPath()
@@ -36,7 +38,7 @@ struct 录音库备份: Sendable {
 
     // 固定源文件的 inode。录音库与内容控制器以替换文件的方式保存，后续编辑不会改写快照。
     @MainActor
-    static func 建快照(应用目录: URL, 索引: Data, 音频编号: [UInt32], 创建时间: Date) throws -> Self {
+    static func 建快照(应用目录: URL, 索引: Data, 录音编号: [UInt32], 创建时间: Date, 包含原始音频: Bool) throws -> Self {
         let 文件管理 = FileManager.default
         let 快照 = try 文件管理.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                      appropriateFor: 应用目录, create: true)
@@ -50,15 +52,17 @@ struct 录音库备份: Sendable {
             guard !文件管理.fileExists(atPath: 待删标签.path) else {
                 throw 备份错误(说明: "标签变更尚未保存完整，请完成后重试备份。")
             }
-            for 编号 in 音频编号 {
-                for 路径 in ["录音/\(编号).ogg", "录音/\(编号).wav"] {
-                    try 固定文件(路径, 应用目录: 应用目录, 快照: 快照, 可缺失: false)
+            for 编号 in 录音编号 {
+                if 包含原始音频 {
+                    for 路径 in ["录音/\(编号).ogg", "录音/\(编号).wav"] {
+                        try 固定文件(路径, 应用目录: 应用目录, 快照: 快照, 可缺失: false)
+                    }
                 }
                 for 路径 in ["文字稿/\(编号).json", "整理/\(编号).json"] {
                     try 固定文件(路径, 应用目录: 应用目录, 快照: 快照, 可缺失: true)
                 }
             }
-            return Self(快照: 快照, 创建时间: 创建时间)
+            return Self(快照: 快照, 创建时间: 创建时间, 包含原始音频: 包含原始音频)
         } catch {
             清理(快照)
             throw error
@@ -83,7 +87,7 @@ struct 录音库备份: Sendable {
         let 文件管理 = FileManager.default
         defer { Self.清理(快照) }
         let 后缀 = UUID().uuidString
-        let 日期 = 创建时间.ISO8601Format().replacingOccurrences(of: ":", with: "-")
+        let 日期 = Self.目录时间(创建时间)
         let 正式目录 = 目标.appendingPathComponent("声笺备份-\(日期)-\(后缀)", isDirectory: true)
         let 临时目录 = 目标.appendingPathComponent(".声笺备份-\(后缀).partial", isDirectory: true)
         try 文件管理.createDirectory(at: 临时目录, withIntermediateDirectories: false,
@@ -138,11 +142,57 @@ struct 录音库备份: Sendable {
         let 编码器 = JSONEncoder()
         编码器.dateEncodingStrategy = .iso8601
         编码器.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        let 数据 = try 编码器.encode(清单(格式版本: 1, 创建时间: 创建时间, 文件列表: 文件列表))
+        let 数据 = try 编码器.encode(清单(格式版本: 2, 创建时间: 创建时间, 文件列表: 文件列表, 包含原始音频: 包含原始音频))
         try 数据.write(to: 临时目录.appendingPathComponent("manifest.json"), options: .atomic)
         try 文件管理.moveItem(at: 临时目录, to: 正式目录)
         已发布 = true
         return 正式目录
+    }
+
+    static func 移走超额备份(目标: URL, 保留份数: Int, 新备份: URL,
+                           移到废纸篓: (URL) throws -> Void = {
+                               try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+                           }) throws {
+        precondition(保留份数 > 0)
+        let 解码器 = JSONDecoder()
+        解码器.dateDecodingStrategy = .iso8601
+        let 前缀 = "声笺备份-"
+        let 目录 = try FileManager.default.contentsOfDirectory(at: 目标,
+                      includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: .skipsHiddenFiles)
+        let 旧备份 = 目录.compactMap { 地址 -> (地址: URL, 时间: Date)? in
+            let 名称 = 地址.lastPathComponent
+            guard 名称 != 新备份.lastPathComponent, 名称.hasPrefix(前缀),
+                  let 标识 = UUID(uuidString: String(名称.suffix(36))),
+                  let 属性 = try? 地址.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  属性.isDirectory == true, 属性.isSymbolicLink == false else { return nil }
+            let 清单地址 = 地址.appendingPathComponent("manifest.json")
+            guard 是普通文件(清单地址),
+                  let 数据 = try? Data(contentsOf: 清单地址),
+                  let 清单 = try? 解码器.decode(录音库备份.清单.self, from: 数据),
+                  清单.格式版本 == 1 || (清单.格式版本 == 2 && 清单.包含原始音频 != nil),
+                  名称 == "\(前缀)\(目录时间(清单.创建时间))-\(标识.uuidString)",
+                  清单.文件列表.contains(where: { $0.路径 == "录音/录音索引.json" }),
+                  let 录音目录属性 = try? 地址.appendingPathComponent("录音").resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+                  录音目录属性.isDirectory == true, 录音目录属性.isSymbolicLink == false,
+                  是普通文件(地址.appendingPathComponent("录音/录音索引.json")) else { return nil }
+            return (地址, 清单.创建时间)
+        }.sorted { 左, 右 in
+            左.时间 == 右.时间
+                ? 左.地址.lastPathComponent > 右.地址.lastPathComponent
+                : 左.时间 > 右.时间
+        }
+        for 备份 in 旧备份.dropFirst(保留份数 - 1).reversed() {
+            try 移到废纸篓(备份.地址)
+        }
+    }
+
+    private static func 是普通文件(_ 地址: URL) -> Bool {
+        guard let 属性 = try? 地址.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
+        return 属性.isRegularFile == true && 属性.isSymbolicLink == false
+    }
+
+    private static func 目录时间(_ 时间: Date) -> String {
+        时间.ISO8601Format().replacingOccurrences(of: ":", with: "-")
     }
 
     private static func 读取(_ 地址: URL, 写入: FileHandle?, 进度: (Int) async -> Void) async throws -> SHA256.Digest {

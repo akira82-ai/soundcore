@@ -92,11 +92,12 @@ struct 本地备份面板: View {
     let 关闭: () -> Void
     @State private var 草稿: 备份控制器.配置
     @State private var 时间输入: String
+    @State private var 份数输入: String
     @FocusState private var 焦点: 输入项?
     @State private var 配置反馈: String?
     @State private var 配置失败 = false
 
-    private enum 输入项: Hashable { case 目录, 时间 }
+    private enum 输入项: Hashable { case 目录, 时间, 份数 }
 
     init(备份: 备份控制器, 关闭: @escaping () -> Void) {
         self.备份 = 备份
@@ -104,6 +105,7 @@ struct 本地备份面板: View {
         let 配置 = 备份.当前配置
         _草稿 = State(initialValue: 配置)
         _时间输入 = State(initialValue: Self.格式化时间(配置))
+        _份数输入 = State(initialValue: 配置.保留份数.map(String.init) ?? "")
     }
 
     var body: some View {
@@ -116,48 +118,7 @@ struct 本地备份面板: View {
                     .keyboardShortcut(.cancelAction)
             }
             状态卡.padding(.vertical, 12)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("本地备份文件夹").frame(minHeight: 22, alignment: .leading)
-                HStack(spacing: 6) {
-                    TextField("本地备份文件夹", text: $草稿.目录,
-                              prompt: Text("例如 ~/Documents/声笺备份").foregroundStyle(备份配色.次要文字))
-                        .focused($焦点, equals: .目录)
-                        .modifier(备份输入框样式(已聚焦: 焦点 == .目录))
-                    Button("选择目录…", action: 选择目录)
-                        .buttonStyle(备份面板按钮样式(水平内距: 7, 高度: 32))
-                }
-            }
-            .padding(.bottom, 9)
-            Toggle(isOn: $草稿.自动) { Text("自动备份") }
-                .toggleStyle(备份复选框样式())
-                .frame(minHeight: 32)
-            HStack(spacing: 10) {
-                Text("每日备份时间")
-                Spacer(minLength: 0)
-                TextField("每日备份时间，小时和分钟", text: $时间输入, prompt: Text("02:00"))
-                    .monospacedDigit()
-                    .focused($焦点, equals: .时间)
-                    .modifier(备份输入框样式(已聚焦: 焦点 == .时间))
-                    .frame(width: 79)
-                    .opacity(草稿.自动 ? 1 : 0.48)
-                    .disabled(!草稿.自动)
-                    .onSubmit(保存)
-            }
-            .frame(minHeight: 32)
-            HStack(spacing: 10) {
-                Spacer(minLength: 0)
-                Button(失败 ? "重试备份" : "立即备份") {
-                    配置反馈 = nil
-                    配置失败 = false
-                    备份.立即备份()
-                }
-                .buttonStyle(备份面板按钮样式())
-                .disabled(备份.正在备份 || 备份.当前配置.目录.isEmpty)
-                Button("保存配置", action: 保存)
-                    .buttonStyle(备份面板按钮样式(主要: true))
-                    .disabled(草稿.目录.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            .padding(.top, 13)
+            表单
         }
         .font(.system(size: 14))
         .foregroundStyle(备份配色.正文)
@@ -175,7 +136,67 @@ struct 本地备份面板: View {
         .environment(\.colorScheme, .light)
         .onChange(of: 草稿) { _, _ in 清除已过时反馈() }
         .onChange(of: 时间输入) { _, _ in 清除已过时反馈() }
+        .onChange(of: 份数输入) { _, _ in 清除已过时反馈() }
         .onChange(of: 备份.正在备份) { _, _ in 清除已过时反馈() }
+    }
+
+    private var 表单: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("本地备份文件夹").frame(minHeight: 22, alignment: .leading)
+                HStack(spacing: 6) {
+                    TextField("本地备份文件夹", text: $草稿.目录,
+                              prompt: Text("例如 ~/Documents/声笺备份").foregroundStyle(备份配色.次要文字))
+                        .focused($焦点, equals: .目录)
+                        .modifier(备份输入框样式(已聚焦: 焦点 == .目录))
+                    Button("选择目录…", action: 选择目录)
+                        .buttonStyle(备份面板按钮样式(水平内距: 7, 高度: 32))
+                }
+            }
+            Toggle(isOn: $草稿.自动) { Text("自动备份") }
+                .toggleStyle(备份复选框样式())
+                .frame(minHeight: 32)
+            HStack(spacing: 10) {
+                Text("每日备份时间")
+                Spacer(minLength: 0)
+                TextField("每日备份时间，小时和分钟", text: $时间输入, prompt: Text("02:00"))
+                    .monospacedDigit()
+                    .focused($焦点, equals: .时间)
+                    .modifier(备份输入框样式(已聚焦: 焦点 == .时间))
+                    .frame(width: 79)
+                    .opacity(草稿.自动 ? 1 : 0.48)
+                    .disabled(!草稿.自动)
+                    .onSubmit(保存)
+            }
+            .frame(minHeight: 32)
+            HStack(spacing: 10) {
+                Text("保留份数")
+                Spacer(minLength: 0)
+                TextField("保留份数", text: $份数输入, prompt: Text("全部保留").foregroundStyle(备份配色.次要文字))
+                    .monospacedDigit()
+                    .focused($焦点, equals: .份数)
+                    .modifier(备份输入框样式(已聚焦: 焦点 == .份数))
+                    .frame(width: 104)
+                    .onSubmit(保存)
+            }
+            .frame(minHeight: 32)
+            Toggle(isOn: $草稿.不备份原始音频) { Text("不备份原始音频") }
+                .toggleStyle(备份复选框样式())
+                .frame(minHeight: 32)
+            HStack(spacing: 10) {
+                Spacer(minLength: 0)
+                Button(失败 ? "重试备份" : "立即备份") {
+                    配置反馈 = nil
+                    配置失败 = false
+                    备份.立即备份()
+                }
+                .buttonStyle(备份面板按钮样式())
+                .disabled(备份.正在备份 || 备份.当前配置.目录.isEmpty)
+                Button("保存配置", action: 保存)
+                    .buttonStyle(备份面板按钮样式(主要: true))
+                    .disabled(草稿.目录.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
     }
 
     private var 状态卡: some View {
@@ -183,6 +204,11 @@ struct 本地备份面板: View {
         return VStack(alignment: .leading, spacing: 2) {
             if let 文案 = 配置反馈 ?? 状态说明 {
                 Text(文案).fixedSize(horizontal: false, vertical: true)
+            }
+            if case .成功(_, _, let 清理提示?) = 备份.当前状态 {
+                Text(清理提示)
+                    .foregroundStyle(备份配色.警示文字)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Text(上次备份说明(备份.上次成功))
             if case .进行中(_, let 进度) = 备份.当前状态 {
@@ -214,7 +240,7 @@ struct 本地备份面板: View {
         switch 备份.当前状态 {
         case .空闲: nil
         case .进行中(let 自动, _): "\(自动 ? "自动" : "手动")备份进行中"
-        case .成功(let 自动): "\(自动 ? "自动" : "手动")备份完成"
+        case .成功(let 自动, let 无原始音频, _): "\(自动 ? "自动" : "手动")备份完成\(无原始音频 ? " · 无原始音频" : "")"
         case .失败(let 说明): 说明
         }
     }
@@ -244,6 +270,18 @@ struct 本地备份面板: View {
 
     private func 保存() {
         var 配置 = 草稿
+        let 份数文本 = 份数输入.trimmingCharacters(in: .whitespacesAndNewlines)
+        if 份数文本.isEmpty {
+            配置.保留份数 = nil
+        } else {
+            guard let 份数 = Int(份数文本), 份数 > 0 else {
+                配置反馈 = "请输入大于 0 的保留份数，或留空以保留全部。"
+                配置失败 = true
+                焦点 = .份数
+                return
+            }
+            配置.保留份数 = 份数
+        }
         if 配置.自动 {
             let 分段 = 时间输入.trimmingCharacters(in: .whitespacesAndNewlines)
                 .replacingOccurrences(of: "：", with: ":").split(separator: ":", omittingEmptySubsequences: false)
