@@ -8,6 +8,7 @@ import SwiftUI
 struct 应用入口: App {
     @NSApplicationDelegateAdaptor(版本更新控制器.self) private var 更新
     @State private var 设备: 设备控制器
+    private let 备份: 备份控制器
     private let 录音目录: URL
     private let 整理: 整理控制器
     private let 转录: 转录控制器
@@ -29,6 +30,7 @@ struct 应用入口: App {
             let 录音库 = try 本机录音库(目录: 录音目录)
             self.转录 = try .init(目录: 应用目录.appendingPathComponent("文字稿", isDirectory: true))
             self.整理 = try .init(目录: 应用目录.appendingPathComponent("整理", isDirectory: true))
+            self.备份 = .init(录音库: 录音库, 应用目录: 应用目录)
             self.录音匣控制器 = .init(录音库: 录音库)
             设备 = try 设备控制器(蓝牙: 系统蓝牙(), 录音库: 录音库,
                                  台账文件: 应用目录.appendingPathComponent("设备台账.json"),
@@ -40,11 +42,12 @@ struct 应用入口: App {
         _设备 = State(initialValue: 设备)
         self.录音目录 = 录音目录
         设备.启动()
+        备份.启动调度()
     }
 
     var body: some Scene {
         WindowGroup("录音匣") {
-            录音匣(控制器: 录音匣控制器, 设备: 设备, 转录: 转录, 整理: 整理)
+            录音匣(控制器: 录音匣控制器, 设备: 设备, 转录: 转录, 整理: 整理, 备份: 备份)
                 .environmentObject(更新)
                 .frame(minWidth: 680, minHeight: 520)
                 .onAppear {

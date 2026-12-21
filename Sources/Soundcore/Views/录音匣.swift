@@ -27,6 +27,8 @@ struct 录音匣: View {
     let 设备: 设备控制器
     let 转录: 转录控制器
     let 整理: 整理控制器
+    let 备份: 备份控制器
+    @State private var 显示备份 = false
     @State private var 刚完成: 本机录音库.条目?
     @State private var 当前范围: 范围 = .全部
     @State private var 显示全部标签 = false
@@ -213,6 +215,20 @@ struct 录音匣: View {
                     }
                 }
             }
+            .overlay(alignment: .topTrailing) {
+                if 显示备份 {
+                    ZStack(alignment: .topTrailing) {
+                        Rectangle()
+                            .fill(.clear)
+                            .contentShape(Rectangle())
+                            .onTapGesture { 显示备份 = false }
+                            .accessibilityHidden(true)
+                        本地备份面板(备份: 备份) { 显示备份 = false }
+                            .padding(.top, 54)
+                            .padding(.trailing, 18)
+                    }
+                }
+            }
             .overlay {
                 if 显示设备连接, let 阶段 = 设备.连接阶段 {
                     ZStack {
@@ -378,7 +394,8 @@ struct 录音匣: View {
                 RoundedRectangle(cornerRadius: 8).strokeBorder(边线色)
                     .allowsHitTesting(false)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
+            本地备份按钮(备份: 备份, 仅图标: 宽度 < 705, 展开: $显示备份)
         }
         .padding(.horizontal, 边距)
         .frame(height: 63)
