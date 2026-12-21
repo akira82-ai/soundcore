@@ -16,7 +16,12 @@ let package = Package(
         ),
         .target(name: "BeanKit", exclude: ["PROTOCOL.md"]),
         .target(name: "SoundcoreKit", dependencies: ["BeanKit"]),
-        .executableTarget(name: "Soundcore", dependencies: ["SoundcoreKit", "Sparkle"], resources: [.process("Resources/录音豆本体.png"), .process("Resources/录音豆充电仓.png"), .copy("Resources/摘要编辑器")],
+        .executableTarget(name: "Soundcore", dependencies: ["SoundcoreKit", "Sparkle"],
+            exclude: ["Resources/声笺.icns"],
+            resources: [
+                .process("Resources/录音豆本体.png"), .process("Resources/录音豆充电仓.png"),
+                .process("Resources/声笺.png"), .copy("Resources/Lucide"), .copy("Resources/摘要编辑器"),
+            ],
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
         .testTarget(name: "BeanKitTests", dependencies: ["BeanKit"]),
         .testTarget(name: "SoundcoreKitTests", dependencies: ["SoundcoreKit"]),

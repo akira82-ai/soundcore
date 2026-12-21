@@ -35,8 +35,7 @@ struct 录音豆状态卡: View {
         let 异常 = 是异常(状态)
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 4) {
-                Circle().fill(状态颜色(状态)).frame(width: 6, height: 6)
-                    .accessibilityHidden(true)
+                界面图标.蓝牙.图像(12).foregroundStyle(状态颜色(状态))
                 Text("录音豆").font(.system(size: 12, weight: .semibold))
                 Spacer(minLength: 0)
                 if 状态 == .已连接 || 状态 == .未连接 {
@@ -48,7 +47,7 @@ struct 录音豆状态卡: View {
             VStack(alignment: .leading, spacing: 3) {
                 switch 状态 {
                 case .未连接:
-                    操作("连接录音豆", 执行: 打开连接)
+                    操作("连接录音豆", 图标: .蓝牙, 执行: 打开连接)
                 case .正在连接:
                     HStack {
                         状态文字(设备.在等上次的设备 ? "正在回连…" : "正在查找…")
@@ -56,7 +55,7 @@ struct 录音豆状态卡: View {
                         ProgressView().controlSize(.mini)
                             .accessibilityHidden(true)
                     }
-                    if 设备.在等上次的设备 { 操作("查看连接", 执行: 打开连接) }
+                    if 设备.在等上次的设备 { 操作("查看连接", 图标: .蓝牙, 执行: 打开连接) }
                 case .已连接:
                     电量("本体", 图片: "录音豆本体", 百分比: 设备.概况?.录音豆电量)
                     电量("充电仓", 图片: "录音豆充电仓", 百分比: 设备.概况?.充电盒电量)
@@ -82,16 +81,16 @@ struct 录音豆状态卡: View {
                     }
                 case .蓝牙异常(let 描述):
                     状态文字(描述, 失败: true)
-                    操作("连接录音豆", 执行: 打开连接)
+                    操作("连接录音豆", 图标: .蓝牙, 执行: 打开连接)
                 case .连接失败:
                     状态文字("连接失败", 失败: true)
-                    操作("重试连接", 执行: 打开连接)
+                    操作("重试连接", 图标: .重试, 执行: 打开连接)
                 case .同步失败(let 编号):
                     状态文字("同步失败", 失败: true)
-                    操作("重试同步") { 设备.下载(编号) }
+                    操作("重试同步", 图标: .重试) { 设备.下载(编号) }
                 case .同步断开:
                     状态文字("连接已断开", 失败: true)
-                    操作("重新连接", 执行: 打开连接)
+                    操作("重新连接", 图标: .重试, 执行: 打开连接)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -128,11 +127,14 @@ struct 录音豆状态卡: View {
             .foregroundStyle(失败 ? 异常样式.文字 : .secondary)
     }
 
-    private func 操作(_ 标题: String, 执行: @escaping () -> Void) -> some View {
+    private func 操作(_ 标题: String, 图标: 界面图标, 执行: @escaping () -> Void) -> some View {
         Button(action: 执行) {
-            Text(标题).font(.system(size: 12))
-                .frame(maxWidth: .infinity, minHeight: 24)
-                .background(是异常(当前状态) ? .white : Color(red: 0.95, green: 0.97, blue: 1), in: RoundedRectangle(cornerRadius: 5))
+            HStack(spacing: 4) {
+                图标.图像(12)
+                Text(标题).font(.system(size: 12)).fixedSize()
+            }
+            .frame(maxWidth: .infinity, minHeight: 24)
+            .background(是异常(当前状态) ? .white : Color(red: 0.95, green: 0.97, blue: 1), in: RoundedRectangle(cornerRadius: 5))
         }
         .buttonStyle(.plain)
         .foregroundStyle(是异常(当前状态) ? AnyShapeStyle(异常样式.文字) : AnyShapeStyle(.tint))

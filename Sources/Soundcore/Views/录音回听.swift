@@ -43,6 +43,7 @@ struct 录音回听: View {
     @State private var 显示转录设置 = false
     @State private var 当前段落帧: Int64?
     @State private var 播放条定位序号: UUID?
+    @State private var 悬停播放 = false
     @GestureState private var 拖动预览: TimeInterval?
     @State private var 编辑索引: Int?
     @State private var 编辑文字 = ""
@@ -866,12 +867,14 @@ struct 录音回听: View {
         Button {
             回听.切换播放()
         } label: {
-            Image(systemName: 回听.正在播放 ? "pause.fill" : "play.fill")
+            (回听.正在播放 ? 界面图标.暂停 : .播放).图像(17)
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
-                .background(.tint, in: Circle())
+                .background(悬停播放 ? Color(red: 56 / 255, green: 65 / 255, blue: 87 / 255)
+                    : Color(red: 39 / 255, green: 43 / 255, blue: 59 / 255), in: Circle())
         }
         .buttonStyle(.plain)
+        .onHover { 悬停播放 = $0 }
         .accessibilityLabel(回听.正在播放 ? "暂停" : "播放")
     }
 
@@ -933,10 +936,8 @@ struct 录音回听: View {
                         Button {
                             回听.定位标记(秒数)
                         } label: {
-                            Image(systemName: "flag.fill")
-                                .font(.system(size: 9, weight: .semibold))
+                            界面图标.旗形.图像(13)
                                 .foregroundStyle(已选 ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(red: 162 / 255, green: 169 / 255, blue: 179 / 255)))
-                                .offset(x: 3)
                                 .frame(width: 18, height: 14)
                                 .contentShape(Rectangle())
                         }

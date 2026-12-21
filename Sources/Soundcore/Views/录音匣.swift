@@ -5,6 +5,17 @@ struct 录音匣: View {
     private enum 范围: String {
         case 全部 = "录音匣"
         case 未转录, 待整理, 已整理, 已删除, 加星
+
+        var 图标: 界面图标 {
+            switch self {
+            case .全部: .录音匣
+            case .未转录: .波形
+            case .待整理: .待整理
+            case .已整理: .已整理
+            case .已删除: .回收站
+            case .加星: .实心星
+            }
+        }
     }
 
     private struct 折叠范围: Hashable {
@@ -116,9 +127,7 @@ struct 录音匣: View {
                                 if 多选中 {
                                     Text("退出")
                                 } else {
-                                    列表选择图标()
-                                        .fill(.foreground, style: FillStyle(eoFill: true))
-                                        .frame(width: 16, height: 16)
+                                    界面图标.多选.图像()
                                 }
                             }
                             .font(字体(12))
@@ -337,18 +346,19 @@ struct 录音匣: View {
         let 品牌区宽度 = max(225, (宽度 - 2 * 边距 - 搜索宽度) / 2)
 
         return HStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("声笺")
-                    .font(.system(size: 20, weight: .bold))
-                版本更新按钮()
+            HStack(spacing: 6) {
+                界面图标.品牌图像
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("声笺")
+                        .font(.system(size: 20, weight: .bold))
+                    版本更新按钮()
+                }
             }
             .fixedSize(horizontal: true, vertical: false)
             .frame(width: 品牌区宽度, alignment: .leading)
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16))
+                界面图标.搜索.图像()
                     .foregroundStyle(次要色)
-                    .accessibilityHidden(true)
                 录音搜索框(输入: Binding(get: { 搜索输入 }, set: { 输入 in 更新搜索输入(输入) })) { 提交搜索() }
                 if 正在搜索 {
                     ProgressView().controlSize(.small)
@@ -389,14 +399,14 @@ struct 录音匣: View {
                 .foregroundStyle(次要色)
                 .padding(.leading, 9)
                 .padding(.top, 11)
-            范围按钮(.全部, 图标: "▤", 窄窗: 窄窗)
+            范围按钮(.全部, 窄窗: 窄窗)
             if 展开 {
                 ForEach([范围.未转录, .待整理, .已整理, .已删除], id: \.self) { 状态 in
-                    范围按钮(状态, 图标: 状态 == .未转录 ? "≡" : 状态 == .待整理 ? "◫" : 状态 == .已整理 ? "✓" : "⌫",
-                         缩进: 18, 窄窗: 窄窗, 数量: 状态 == .已删除 ? 控制器.回收站.count : 状态计数[状态, default: 0])
+                    范围按钮(状态, 缩进: 18, 窄窗: 窄窗,
+                         数量: 状态 == .已删除 ? 控制器.回收站.count : 状态计数[状态, default: 0])
                 }
             }
-            范围按钮(.加星, 图标: "★", 窄窗: 窄窗)
+            范围按钮(.加星, 窄窗: 窄窗)
                 .onHover { 悬停加星 = $0 }
             横线.padding(.top, 2).accessibilityHidden(true)
             Text("标签").font(字体(14, .semibold)).foregroundStyle(次要色)
@@ -441,7 +451,7 @@ struct 录音匣: View {
         .background(侧栏底色)
     }
 
-    private func 范围按钮(_ 范围: 范围, 图标: String, 缩进: CGFloat = 10, 窄窗: Bool = false, 数量: Int? = nil) -> some View {
+    private func 范围按钮(_ 范围: 范围, 缩进: CGFloat = 10, 窄窗: Bool = false, 数量: Int? = nil) -> some View {
         let 已选 = 当前标签 == nil && 当前范围 == 范围
         let 高亮 = 已选 || (范围 == .加星 && 悬停加星)
         return Button {
@@ -453,12 +463,9 @@ struct 录音匣: View {
             }
         } label: {
             HStack(spacing: 窄窗 ? 3 : 8) {
-                Group {
-                    if 范围 == .加星 { 加星图标 }
-                    else { Text(图标) }
-                }
-                .accessibilityHidden(true)
+                范围.图标.图像(15)
                 Text(范围.rawValue).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    .fontWeight(范围 == .加星 ? .bold : nil)
                 Spacer(minLength: 0)
                 if let 数量 {
                     Text(数量, format: .number).font(字体(12)).monospacedDigit().fixedSize()
@@ -466,7 +473,8 @@ struct 录音匣: View {
                 if 范围 == .全部 {
                     Text(控制器.总数, format: .number)
                         .font(字体(12)).monospacedDigit().fixedSize()
-                    Text(展开 ? "▾" : "▸").fixedSize().accessibilityHidden(true)
+                    界面图标.向下箭头.图像(11)
+                        .rotationEffect(.degrees(展开 ? 0 : -90))
                 }
             }
             .padding(.leading, 窄窗 ? 缩进 - 6 : 缩进)
@@ -480,26 +488,6 @@ struct 录音匣: View {
         .background(高亮 ? Color(red: 223 / 255, green: 234 / 255, blue: 1) : .clear,
                     in: RoundedRectangle(cornerRadius: 7))
         .accessibilityAddTraits(已选 ? .isSelected : [])
-    }
-
-    private var 加星图标: some View {
-        let 星形 = Path { 路径 in
-            for 索引 in 0..<10 {
-                let 角度 = Double(索引) * .pi / 5 - .pi / 2
-                let 半径 = 索引.isMultiple(of: 2) ? 5.5 : 2.45
-                let 顶点 = CGPoint(x: 6 + cos(角度) * 半径, y: 6.5 + sin(角度) * 半径)
-                if 索引 == 0 { 路径.move(to: 顶点) }
-                else { 路径.addLine(to: 顶点) }
-            }
-            路径.closeSubpath()
-        }
-        return 星形
-            .fill(Color(red: 1, green: 204 / 255, blue: 0))
-            .overlay {
-                星形.stroke(Color(red: 148 / 255, green: 100 / 255, blue: 0),
-                          style: StrokeStyle(lineWidth: 0.5, lineJoin: .round))
-            }
-            .frame(width: 12, height: 12)
     }
 
     private func 打开标签(_ 标签: String) {
@@ -780,9 +768,12 @@ struct 录音匣: View {
                         do { try 控制器.切换加星(条目) }
                         catch { self.错误 = String(describing: error) }
                     } label: {
-                        Text(条目.已加星 == true ? "★ 已加星" : "☆ 加星")
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
+                        HStack(spacing: 4) {
+                            (条目.已加星 == true ? 界面图标.实心星 : .星形).图像()
+                            Text(条目.已加星 == true ? "已加星" : "加星")
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(条目.已加星 == true ? 蓝色 : 正文色)
@@ -863,22 +854,5 @@ struct 录音匣: View {
             : "\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)"
         return 时间.formatted(.verbatim(格式, locale: Locale(identifier: "en_US_POSIX"),
                                       timeZone: .current, calendar: Calendar(identifier: .gregorian)))
-    }
-}
-
-
-/// ListOutlined 的 24 × 24 坐标，使用奇偶填充挖空两个圆环。
-private struct 列表选择图标: Shape {
-    func path(in rect: CGRect) -> Path {
-        var 图形 = Path()
-        for y: CGFloat in [2, 14] {
-            图形.addEllipse(in: CGRect(x: 1, y: y, width: 8, height: 8))
-            图形.addEllipse(in: CGRect(x: 3, y: y + 2, width: 4, height: 4))
-        }
-        for y: CGFloat in [5, 17] {
-            图形.addRoundedRect(in: CGRect(x: 11, y: y, width: 12, height: 2), cornerSize: CGSize(width: 1, height: 1))
-        }
-        let 缩放 = CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24)
-        return 图形.applying(缩放.concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY)))
     }
 }

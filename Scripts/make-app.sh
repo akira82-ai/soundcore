@@ -20,6 +20,7 @@ cp "$BIN/Soundcore" "$APP/Contents/MacOS/"
 ditto "$BIN/Soundcore_Soundcore.bundle" "$APP/Contents/Resources/Soundcore_Soundcore.bundle"
 ditto "$SPARKLE/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 cp NOTICE "$APP/Contents/Resources/NOTICE"
+cp Sources/Soundcore/Resources/声笺.icns "$APP/Contents/Resources/"
 cp "$SPARKLE/LICENSE" "$APP/Contents/Resources/Sparkle-LICENSE.txt"
 
 python3 - "$APP/Contents/Info.plist" "$VERSION" "$BUILD_NUMBER" <<'PY'
@@ -31,6 +32,7 @@ if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
     raise SystemExit("README 的产品版本号无效")
 info = dict(CFBundleIdentifier="ai.akira82.soundcore", CFBundleName="Soundcore",
             CFBundleDisplayName="Soundcore", CFBundleExecutable="Soundcore",
+            CFBundleIconFile="声笺.icns",
             CFBundlePackageType="APPL", CFBundleShortVersionString=version,
             CFBundleVersion=build, LSMinimumSystemVersion="15.0",
             NSBluetoothAlwaysUsageDescription="Soundcore 使用蓝牙连接录音豆并同步录音。")

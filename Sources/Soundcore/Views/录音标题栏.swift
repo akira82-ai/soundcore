@@ -170,8 +170,7 @@ struct 录音标题栏: View {
                 Button {
                     if let 草稿 { 提交(草稿) }
                 } label: {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 14, weight: .semibold))
+                    界面图标.勾选.图像()
                         .frame(width: 30, height: 30)
                         .foregroundStyle(.tint)
                         .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
@@ -186,11 +185,16 @@ struct 录音标题栏: View {
                 .accessibilityHidden(!显示勾选)
             }
             if 稿?.有文字 == true {
-                Button("AI 生成", systemImage: "sparkle") { 整理.生成标题(编号: 编号, 稿: 稿) }
-                    .foregroundStyle(.tint)
-                    .fixedSize()
-                    .disabled(整理.标题建议列表[编号] != nil)
-                    .accessibilityLabel("AI 生成标题")
+                Button { 整理.生成标题(编号: 编号, 稿: 稿) } label: {
+                    HStack(spacing: 4) {
+                        界面图标.闪光.图像()
+                        Text("AI 生成")
+                    }
+                }
+                .foregroundStyle(.tint)
+                .fixedSize()
+                .disabled(整理.标题建议列表[编号] != nil)
+                .accessibilityLabel("AI 生成标题")
             }
         }
     }
