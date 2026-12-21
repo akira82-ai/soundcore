@@ -7,6 +7,13 @@ public enum 录音状态: Equatable, Sendable {
     case 没在录, 录音中, 暂停中
 }
 
+public enum 设备连接阶段: Equatable, Sendable {
+    case 查找设备, 选择设备, 未找到设备
+    case 首次配对不可用(找到的设备)
+    case 正在回连, 已回连(识别码: String?), 回连失败
+    case 蓝牙不可用(蓝牙状态)
+}
+
 /// 清单里的一条录音。
 public struct 设备上的录音: Identifiable, Equatable, Sendable {
     public let 文件: RemoteFile
@@ -90,6 +97,7 @@ public final class 设备控制器 {
     /// 正在等上次那台设备出现。
     public internal(set) var 在等上次的设备 = false
     public internal(set) var 发现的设备: [找到的设备] = []
+    public private(set) var 连接阶段: 设备连接阶段?
     public internal(set) var 设备名 = "录音豆"
     var 设备信息: DeviceInfo?
     public var 概况: 设备概况? { 设备信息.map(设备概况.init) }
@@ -126,13 +134,11 @@ public final class 设备控制器 {
 
     // MARK: 连接
 
-    /// 主动断开过就不再自动连，直到手动点了连接或重新扫描。
+    /// 主动断开过就不再自动回连，直到手动点了连接。
     @ObservationIgnored var 自动连接允许 = true
-    /// 是这边点的连接，不是在等上次的设备。
-    @ObservationIgnored var 主动连接中 = false
     @ObservationIgnored var 没连接计时: Task<Void, Never>?
     @ObservationIgnored var 等上次设备计时: Task<Void, Never>?
-    @ObservationIgnored var 自动连接任务: Task<Void, Never>?
+    @ObservationIgnored var 扫描计时: Task<Void, Never>?
     @ObservationIgnored var 握手任务: Task<Void, Never>?
     @ObservationIgnored var 轮询: Task<Void, Never>?
 
@@ -245,114 +251,155 @@ public final class 设备控制器 {
         if 新 == .已连上 { 同步断开 = false }
         switch 新 {
         case .已连上:
-            主动连接中 = false
             在等上次的设备 = false
             停掉(&没连接计时)
             停掉(&等上次设备计时)
-            停掉(&自动连接任务)
+            停掉(&扫描计时)
+            if 连接阶段 == .正在回连 {
+                连接阶段 = .已回连(识别码: 蓝牙.上次设备识别码)
+            }
             通道就绪()
         case .正在连接:
-            在等上次的设备 = 蓝牙.有记住的设备 && !主动连接中
+            在等上次的设备 = 蓝牙.有记住的设备
+            if case .蓝牙不可用 = 连接阶段, 在等上次的设备 { 连接阶段 = .正在回连 }
             if 在等上次的设备 { 开始等上次的设备() }
         case .没连接:
             在等上次的设备 = false
             停掉(&等上次设备计时)
-            停掉(&自动连接任务)
+            if 连接阶段 == .正在回连, 连接失败 {
+                连接阶段 = .回连失败
+            }
             稍后再连()
-        case .正在扫描, .蓝牙没开, .没有蓝牙权限:
+        case .正在扫描:
             在等上次的设备 = false
             停掉(&没连接计时)
             停掉(&等上次设备计时)
-            停掉(&自动连接任务)
+            if 连接阶段 != nil { 开始扫描计时() }
+        case .蓝牙没开, .没有蓝牙权限:
+            在等上次的设备 = false
+            停掉(&没连接计时)
+            停掉(&等上次设备计时)
+            停掉(&扫描计时)
+            if 连接阶段 != nil { 连接阶段 = .蓝牙不可用(新) }
         }
     }
 
     func 发现了(_ 设备们: [找到的设备]) {
-        发现的设备 = 设备们
-        自动连唯一的那颗()
+        发现的设备 = 设备们.filter(\.是录音豆)
     }
 
-    /// 没连上的 1.5 秒后：有记住的设备就找回它，没有就扫描。主动断开过的不动。
+    /// 没连上的 1.5 秒后，有记住的设备才尝试找回它。
     /// 隔一下是因为蓝牙刚就绪时，传输自己会先去找上次的设备，等它一步，别各找各的。
     func 稍后再连() {
         停掉(&没连接计时)
-        guard 自动连接允许 else { return }
+        guard 自动连接允许, 连接阶段 == nil, 蓝牙.有记住的设备 else { return }
         没连接计时 = Task { [weak self] in
             await self?.等待(1.5)
-            guard let self, !Task.isCancelled, self.连接状态 == .没连接, self.自动连接允许 else { return }
-            if self.蓝牙.有记住的设备 {
-                self.日志.常规("没连上，找回上次的设备")
-                self.蓝牙.回连()
-            } else {
-                self.日志.常规("没有记住的设备，开始扫描")
-                self.蓝牙.开始扫描()
-            }
+            guard let self, !Task.isCancelled, self.连接状态 == .没连接,
+                  self.自动连接允许, self.连接阶段 == nil else { return }
+            self.日志.常规("没连上，找回上次的设备")
+            self.蓝牙.回连()
         }
     }
 
     /// 等上次的设备 30 秒还没出现：不等了，转成普通扫描，把找到的设备列出来让人点。
     func 开始等上次的设备() {
+        停掉(&等上次设备计时)
         等上次设备计时 = Task { [weak self] in
             await self?.等待(30)
             guard let self, !Task.isCancelled, self.连接状态 == .正在连接, self.在等上次的设备 else { return }
-            self.日志.常规("等上次的设备 30 秒没出现，转普通扫描")
-            self.主动连接中 = false
-            self.蓝牙.断开(忘记设备: false)
-            self.蓝牙.开始扫描()
+            if self.连接阶段 == .正在回连 {
+                self.日志.常规("等上次的设备 30 秒没出现，转普通扫描")
+                self.查找附近设备()
+            }
         }
     }
 
-    /// 附近只有一颗录音豆时不用再点一下，直接连。等一下再连，确认附近真的只有这一颗。
-    func 自动连唯一的那颗() {
-        guard 自动连接允许, 连接状态 == .正在扫描, 自动连接任务 == nil else { return }
-        let 豆 = 发现的设备.filter(\.是录音豆)
-        guard 豆.count == 1, let 唯一 = 豆.first else { return }
-        自动连接任务 = Task { [weak self] in
-            await self?.等待(1.2)
-            guard let self else { return }
-            self.自动连接任务 = nil
-            let 豆 = self.发现的设备.filter(\.是录音豆)
-            guard self.自动连接允许, self.连接状态 == .正在扫描, 豆.count == 1 else { return }
-            self.日志.常规("附近只有一颗录音豆「\(唯一.名字)」，自动连上")
-            self.连上去(唯一)
+    private func 开始扫描计时() {
+        连接阶段 = .查找设备
+        停掉(&扫描计时)
+        扫描计时 = Task { [weak self] in
+            await self?.等待(4)
+            guard let self, !Task.isCancelled, self.连接阶段 == .查找设备 else { return }
+            let 数量 = self.发现的设备.count
+            self.日志.常规("扫描结束，发现 \(数量) 台录音豆")
+            self.连接阶段 = 数量 == 0 ? .未找到设备 : .选择设备
+            self.蓝牙.停止扫描()
         }
-    }
-
-    func 连上去(_ 设备: 找到的设备) {
-        自动连接允许 = true
-        主动连接中 = true
-        设备名 = 设备.名字
-        蓝牙.连接(设备.id)
     }
 
     public func 连接(_ 设备: 找到的设备) {
+        guard 连接阶段 == .选择设备, 连接状态 == .没连接,
+              let 目标 = 发现的设备.first(where: { $0.id == 设备.id }) else { return }
         日志.用户("连接 \(设备.名字)")
-        连上去(设备)
+        guard 蓝牙.是上次的设备(目标) else {
+            连接阶段 = .首次配对不可用(目标)
+            日志.常规("首次连接需要充电仓按键配对")
+            return
+        }
+        连接阶段 = .正在回连
+        自动连接允许 = true
+        蓝牙.连接(目标.id)
+    }
+
+    public func 返回设备列表() {
+        guard case .首次配对不可用 = 连接阶段 else { return }
+        连接阶段 = .选择设备
+    }
+
+    public func 关闭连接窗口() {
+        停掉(&扫描计时)
+        if 连接阶段 == .正在回连 {
+            自动连接允许 = false
+            蓝牙.断开(忘记设备: false)
+        } else {
+            蓝牙.停止扫描()
+        }
+        连接阶段 = nil
     }
 
     /// 主动断开：这次运行里不再自动连。上次那台还记着，下次启动照样自动连它。
     public func 断开() {
         日志.用户("断开连接")
         自动连接允许 = false
-        主动连接中 = false
+        停掉(&扫描计时)
+        连接阶段 = nil
         蓝牙.断开(忘记设备: false)
     }
 
     public func 连接录音豆() {
+        guard 连接状态 != .已连上 else { return }
         日志.用户("连接录音豆")
         自动连接允许 = true
-        if 蓝牙.有记住的设备 {
+        if 连接状态 == .蓝牙没开 || 连接状态 == .没有蓝牙权限 {
+            连接阶段 = .蓝牙不可用(连接状态)
+        } else if 蓝牙.有记住的设备 {
+            连接阶段 = .正在回连
+            if 连接状态 == .正在连接 {
+                开始等上次的设备()
+                return
+            }
             蓝牙.回连()
         } else {
-            蓝牙.开始扫描()
+            查找附近设备()
         }
     }
 
     public func 重新扫描() {
+        guard 连接状态 != .已连上 else { return }
         日志.用户("重新扫描")
-        自动连接允许 = true
-        主动连接中 = false
-        if 连接状态 == .已连上 || 连接状态 == .正在连接 { 蓝牙.断开(忘记设备: false) }
+        查找附近设备()
+    }
+
+    private func 查找附近设备() {
+        连接阶段 = .查找设备
+        发现的设备 = []
+        if 连接状态 == .正在连接 { 蓝牙.断开(忘记设备: false) }
+        if 连接状态 == .蓝牙没开 || 连接状态 == .没有蓝牙权限 {
+            连接阶段 = .蓝牙不可用(连接状态)
+            return
+        }
+        if 连接状态 == .正在扫描 { 蓝牙.停止扫描() }
         蓝牙.开始扫描()
     }
 
@@ -406,7 +453,7 @@ public final class 设备控制器 {
         停掉(&看门狗)
         停掉(&没连接计时)
         停掉(&等上次设备计时)
-        停掉(&自动连接任务)
+        停掉(&扫描计时)
         清掉等着的回包()
     }
 

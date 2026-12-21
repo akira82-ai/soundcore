@@ -19,6 +19,7 @@ struct 录音匣: View {
     @State private var 刚完成: 本机录音库.条目?
     @State private var 当前范围: 范围 = .全部
     @State private var 显示全部标签 = false
+    @State private var 显示设备连接 = false
     @State private var 编辑标签键: 整理控制器.键?
     @State private var 当前标签: String?
     @State private var 标签筛选: 整理控制器.类型?
@@ -174,8 +175,8 @@ struct 录音匣: View {
                        窄详情: 几何.size.width - 左栏宽度 - 列表宽度 - 2 * 边距 <= 330)
                 }
             }
-            .disabled(显示标签弹窗)
-            .accessibilityHidden(显示标签弹窗)
+            .disabled(显示标签弹窗 || 显示设备连接)
+            .accessibilityHidden(显示标签弹窗 || 显示设备连接)
             .overlay {
                 if 显示标签弹窗 {
                     ZStack {
@@ -203,6 +204,25 @@ struct 录音匣: View {
                     }
                 }
             }
+            .overlay {
+                if 显示设备连接, let 阶段 = 设备.连接阶段 {
+                    ZStack {
+                        Color(red: 32 / 255, green: 48 / 255, blue: 70 / 255).opacity(0.31)
+                            .ignoresSafeArea()
+                            .accessibilityHidden(true)
+                        设备连接弹窗(设备: 设备, 阶段: 阶段) {
+                            设备.关闭连接窗口()
+                            显示设备连接 = false
+                        }
+                    }
+                }
+            }
+        }
+        .onChange(of: 设备.连接阶段) { _, 阶段 in
+            if 阶段 == nil { 显示设备连接 = false }
+        }
+        .onDisappear {
+            if 显示设备连接 { 设备.关闭连接窗口() }
         }
         .onChange(of: 编辑标签条目?.编号) { _, 编号 in
             if 编号 == nil { 编辑标签键 = nil }
@@ -410,7 +430,10 @@ struct 录音匣: View {
                 }
                 .font(字体(12))
             }
-            录音豆状态卡(设备: 设备)
+            录音豆状态卡(设备: 设备) {
+                设备.连接录音豆()
+                显示设备连接 = 设备.连接阶段 != nil
+            }
                 .padding(.bottom, 9)
         }
         .padding(.horizontal, 9)

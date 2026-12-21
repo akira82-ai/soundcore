@@ -10,25 +10,18 @@ private let 编号c: UInt32 = 1_794_449_200
 
 // MARK: - 自动连接
 
-@Test @MainActor func 没有记住的设备时启动后自动扫描() async throws {
+@Test @MainActor func 首次启动等待用户开始查找录音豆() async throws {
     try await 设备测试台.用 { 台 in
         let 蓝牙 = 台.蓝牙, 设备 = 台.设备
         设备.启动()
-        #expect(蓝牙.动作 == ["启动"])
-        #expect(设备.连接状态 == .蓝牙没开)
-
         蓝牙.蓝牙就绪()
-        // 隔 1.5 秒才扫：蓝牙刚就绪时传输会先去找上次的设备，等它一步
-        await 台.走(1)
-        await 几轮()
-        #expect(设备.连接状态 == .没连接)
+        await 台.走(2)
         #expect(蓝牙.动作 == ["启动"])
+        #expect(设备.连接状态 == .没连接)
 
-        await 台.走(0.5)
-        await 几轮()
+        设备.连接录音豆()
         #expect(蓝牙.动作 == ["启动", "开始扫描"])
-        #expect(设备.连接状态 == .正在扫描)
-        #expect(台.有没有日志("没有记住的设备，开始扫描"))
+        #expect(设备.连接阶段 == .查找设备)
     }
 }
 
@@ -51,22 +44,6 @@ private let 编号c: UInt32 = 1_794_449_200
     }
 }
 
-@Test @MainActor func 启动时蓝牙已经就绪，没有通知也自己开始扫描() async throws {
-    try await 设备测试台.用 { 台 in
-        let 蓝牙 = 台.蓝牙, 设备 = 台.设备
-        // 蓝牙上电很快时，控制器启动那一刻读到的已经是「没连接」，之后状态不再变，就不会再有通知
-        蓝牙.连接状态 = .没连接
-        设备.启动()
-        #expect(设备.连接状态 == .没连接)
-        #expect(蓝牙.动作 == ["启动"])
-
-        await 台.走(1.5)
-        #expect(蓝牙.动作 == ["启动", "开始扫描"])
-        #expect(设备.连接状态 == .正在扫描)
-        #expect(台.有没有日志("没有记住的设备，开始扫描"))
-    }
-}
-
 @Test @MainActor func 启动时蓝牙已经就绪，记着上次的设备就去找它() async throws {
     try await 设备测试台.用 { 台 in
         let 蓝牙 = 台.蓝牙, 设备 = 台.设备
@@ -85,74 +62,106 @@ private let 编号c: UInt32 = 1_794_449_200
     }
 }
 
-@Test @MainActor func 等上次的设备30秒没出现就转普通扫描() async throws {
+@Test @MainActor func 手动回连等不到上次的设备后扫描附近录音豆() async throws {
     try await 设备测试台.用 { 台 in
         let 蓝牙 = 台.蓝牙, 设备 = 台.设备
         蓝牙.有记住的设备 = true
-        设备.启动()
         蓝牙.蓝牙就绪()
-        蓝牙.去找上次的设备()
-        #expect(设备.在等上次的设备)
-
+        设备.连接录音豆()
+        #expect(设备.连接阶段 == .正在回连)
         await 台.走(29)
-        await 几轮()
         #expect(设备.连接状态 == .正在连接)
 
         await 台.走(1)
-        await 几轮()
         #expect(设备.连接状态 == .正在扫描)
-        #expect(!设备.在等上次的设备)
-        #expect(蓝牙.动作 == ["启动", "断开", "开始扫描"])
-        #expect(蓝牙.有记住的设备)     // 只是不等了，上次那台没忘
-        #expect(台.有没有日志("等上次的设备 30 秒没出现，转普通扫描"))
+        #expect(设备.连接阶段 == .查找设备)
+        #expect(蓝牙.动作 == ["回连", "断开", "开始扫描"])
+        #expect(蓝牙.有记住的设备)
 
-        // 转成扫描之后，「没连上 1.5 秒后再连」不会再插一手
-        await 台.走(5)
-        await 几轮()
-        #expect(蓝牙.动作 == ["启动", "断开", "开始扫描"])
+        await 台.走(4)
+        #expect(设备.连接阶段 == .未找到设备)
+        #expect(蓝牙.动作.last == "停止扫描")
     }
 }
 
-@Test @MainActor func 附近只有一颗录音豆就等一下直接连() async throws {
+@Test @MainActor func 首次扫描只显示录音豆且单台也须选择() async throws {
     try await 设备测试台.用 { 台 in
         let 蓝牙 = 台.蓝牙, 设备 = 台.设备
-        设备.启动()
         蓝牙.蓝牙就绪()
-        await 台.走(1.5)
-        await 几轮()
-        // 旁边还有别的蓝牙设备，不算
+        设备.连接录音豆()
+        let 录音豆 = 一台设备("soundcore Work")
         蓝牙.广播(一台设备("别人的耳机", 录音豆: false))
-        蓝牙.广播(一台设备("soundcore Work"))
+        蓝牙.广播(录音豆)
 
-        // 等的那 1.2 秒里先不连
-        await 台.走(1)
-        await 几轮()
-        #expect(蓝牙.动作 == ["启动", "开始扫描"])
+        await 台.走(4)
+        #expect(设备.连接阶段 == .选择设备)
+        #expect(设备.发现的设备 == [录音豆])
+        #expect(蓝牙.连接目标 == nil)
+        #expect(录音豆.识别码 == "EE01")
 
-        await 台.走(0.2)
-        await 几轮()
-        #expect(蓝牙.动作 == ["启动", "开始扫描", "连接"])
-        #expect(设备.连接状态 == .正在连接)
-        #expect(设备.设备名 == "soundcore Work")
-        #expect(台.有没有日志("附近只有一颗录音豆「soundcore Work」，自动连上"))
+        设备.连接(录音豆)
+        #expect(设备.连接阶段 == .首次配对不可用(录音豆))
+        #expect(蓝牙.动作 == ["开始扫描", "停止扫描"])
+        #expect(蓝牙.发出的帧.isEmpty)
+        #expect(!蓝牙.有记住的设备)
     }
 }
 
-@Test @MainActor func 等的那一下冒出第二颗录音豆就不连() async throws {
+@Test @MainActor func 两台同名录音豆可以区分并返回列表重新选择() async throws {
     try await 设备测试台.用 { 台 in
         let 蓝牙 = 台.蓝牙, 设备 = 台.设备
-        设备.启动()
         蓝牙.蓝牙就绪()
-        await 台.走(1.5)
-        await 几轮()
-        蓝牙.广播(一台设备("第一颗"))
-        await 台.走(0.5)
-        蓝牙.广播(一台设备("第二颗"))
-        await 台.走(2)
-        await 几轮()
-        #expect(设备.连接状态 == .正在扫描)
-        #expect(蓝牙.动作 == ["启动", "开始扫描"])
-        #expect(设备.发现的设备.map(\.名字) == ["第一颗", "第二颗"])
+        设备.连接录音豆()
+        let 第一台 = 一台设备("soundcore Work")
+        let 第二台 = 一台设备("soundcore Work", MAC: "AA:BB:CC:DD:EE:02")
+        蓝牙.广播(第一台)
+        蓝牙.广播(第二台)
+        await 台.走(4)
+        #expect(设备.发现的设备.map(\.识别码) == ["EE01", "EE02"])
+
+        设备.连接(第二台)
+        #expect(设备.连接阶段 == .首次配对不可用(第二台))
+        设备.返回设备列表()
+        #expect(设备.连接阶段 == .选择设备)
+        设备.连接(第一台)
+        #expect(设备.连接阶段 == .首次配对不可用(第一台))
+        #expect(蓝牙.连接目标 == nil)
+    }
+}
+
+@Test @MainActor func 空扫描可以重试也可以关闭取消扫描() async throws {
+    try await 设备测试台.用 { 台 in
+        let 蓝牙 = 台.蓝牙, 设备 = 台.设备
+        蓝牙.蓝牙就绪()
+        设备.连接录音豆()
+        await 台.走(4)
+        #expect(设备.连接阶段 == .未找到设备)
+
+        设备.重新扫描()
+        #expect(设备.连接阶段 == .查找设备)
+        设备.关闭连接窗口()
+        await 台.走(4)
+        #expect(设备.连接阶段 == nil)
+        #expect(设备.连接状态 == .没连接)
+        #expect(蓝牙.动作 == ["开始扫描", "停止扫描", "开始扫描", "停止扫描"])
+    }
+}
+
+@Test @MainActor func 手动连接优先回连上次设备直到通道就绪才显示完成() async throws {
+    try await 设备测试台.用 { 台 in
+        let 蓝牙 = 台.蓝牙, 设备 = 台.设备
+        蓝牙.有记住的设备 = true
+        蓝牙.上次设备 = 一台设备("soundcore Work", MAC: "AA:BB:CC:DD:8C:16")
+        蓝牙.蓝牙就绪()
+        设备.连接录音豆()
+        #expect(蓝牙.动作 == ["回连"])
+        #expect(设备.连接阶段 == .正在回连)
+
+        蓝牙.通道就绪()
+        #expect(设备.连接阶段 == .已回连(识别码: "8C16"))
+        设备.关闭连接窗口()
+        #expect(设备.连接阶段 == nil)
+        #expect(设备.连接状态 == .已连上)
     }
 }
 

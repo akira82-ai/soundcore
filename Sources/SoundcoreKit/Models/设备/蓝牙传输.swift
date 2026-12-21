@@ -37,6 +37,11 @@ public struct 找到的设备: Identifiable, Equatable, Sendable {
     public let MAC: String?
     public let 已绑定: Bool
     public let 是录音豆: Bool
+    public var 识别码: String { Self.识别码(MAC: MAC, id: id.uuidString) ?? "" }
+
+    static func 识别码(MAC: String?, id: String?) -> String? {
+        (MAC ?? id)?.replacingOccurrences(of: ":", with: "").suffix(4).uppercased()
+    }
 
     init(_ 设备: FoundDevice) {
         id = 设备.id
@@ -54,6 +59,7 @@ public protocol 蓝牙传输: AnyObject {
     var 连接状态: 蓝牙状态 { get }
     /// 有没有记住上次连过的设备。
     var 有记住的设备: Bool { get }
+    var 上次设备识别码: String? { get }
     var 连上的名字: String? { get }
 
     var 状态变了: (蓝牙状态) -> Void { get set }
@@ -64,6 +70,8 @@ public protocol 蓝牙传输: AnyObject {
 
     func 启动()
     func 开始扫描()
+    func 停止扫描()
+    func 是上次的设备(_ 设备: 找到的设备) -> Bool
     func 连接(_ id: UUID)
     /// 把上次那台设备找回来。没记住就什么也不做。
     func 回连()

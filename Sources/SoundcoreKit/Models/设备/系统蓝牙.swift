@@ -1,7 +1,7 @@
 import BeanKit
 import Foundation
 
-/// 拿 BLEClient 当蓝牙传输。BLEClient 是拉进来的代码，保持原样，这里只做转接。
+/// 将 BLEClient 的状态、扫描结果和操作接到设备控制器。
 final class 系统蓝牙传输: 蓝牙传输 {
     private let 客户端 = BLEClient()
 
@@ -24,10 +24,15 @@ final class 系统蓝牙传输: 蓝牙传输 {
 
     var 连接状态: 蓝牙状态 { 蓝牙状态(客户端.link) }
     var 有记住的设备: Bool { 客户端.hasRememberedDevice }
+    var 上次设备识别码: String? { 找到的设备.识别码(MAC: 客户端.rememberedMAC, id: 客户端.rememberedID) }
     var 连上的名字: String? { 客户端.connectedName }
 
     func 启动() { 客户端.start() }
     func 开始扫描() { 客户端.scan() }
+    func 停止扫描() { 客户端.stopScan() }
+    func 是上次的设备(_ 设备: 找到的设备) -> Bool {
+        客户端.isRemembered(id: 设备.id, mac: 设备.MAC)
+    }
     func 连接(_ id: UUID) { 客户端.connect(id) }
     func 回连() { 客户端.reconnect() }
     func 断开(忘记设备: Bool) { 客户端.disconnect(forget: 忘记设备) }

@@ -10,6 +10,7 @@ struct 录音豆状态卡: View {
     }
 
     let 设备: 设备控制器
+    let 打开连接: () -> Void
 
     private var 当前状态: 状态 {
         switch 设备.连接状态 {
@@ -47,14 +48,15 @@ struct 录音豆状态卡: View {
             VStack(alignment: .leading, spacing: 3) {
                 switch 状态 {
                 case .未连接:
-                    操作("连接录音豆", 执行: 设备.连接录音豆)
+                    操作("连接录音豆", 执行: 打开连接)
                 case .正在连接:
                     HStack {
-                        状态文字("正在连接…")
+                        状态文字(设备.在等上次的设备 ? "正在回连…" : "正在查找…")
                         Spacer(minLength: 0)
                         ProgressView().controlSize(.mini)
                             .accessibilityHidden(true)
                     }
+                    if 设备.在等上次的设备 { 操作("查看连接", 执行: 打开连接) }
                 case .已连接:
                     电量("本体", 图片: "录音豆本体", 百分比: 设备.概况?.录音豆电量)
                     电量("充电仓", 图片: "录音豆充电仓", 百分比: 设备.概况?.充电盒电量)
@@ -80,16 +82,16 @@ struct 录音豆状态卡: View {
                     }
                 case .蓝牙异常(let 描述):
                     状态文字(描述, 失败: true)
-                    操作("连接录音豆", 执行: 设备.连接录音豆)
+                    操作("连接录音豆", 执行: 打开连接)
                 case .连接失败:
                     状态文字("连接失败", 失败: true)
-                    操作("重试连接", 执行: 设备.连接录音豆)
+                    操作("重试连接", 执行: 打开连接)
                 case .同步失败(let 编号):
                     状态文字("同步失败", 失败: true)
                     操作("重试同步") { 设备.下载(编号) }
                 case .同步断开:
                     状态文字("连接已断开", 失败: true)
-                    操作("重新连接", 执行: 设备.连接录音豆)
+                    操作("重新连接", 执行: 打开连接)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

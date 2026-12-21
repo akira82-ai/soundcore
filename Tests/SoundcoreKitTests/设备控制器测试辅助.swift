@@ -13,6 +13,8 @@ final class 假蓝牙: 蓝牙传输 {
         didSet { if 连接状态 != oldValue { 状态变了(连接状态) } }
     }
     var 有记住的设备 = false
+    var 上次设备: 找到的设备?
+    var 上次设备识别码: String? { 上次设备?.识别码 }
     var 连上的名字: String? = "soundcore Work"
     var 状态变了: (蓝牙状态) -> Void = { _ in }
     var 找到了: ([找到的设备]) -> Void = { _ in }
@@ -20,6 +22,7 @@ final class 假蓝牙: 蓝牙传输 {
     var 有话说: (String) -> Void = { _ in }
 
     private(set) var 动作: [String] = []
+    private(set) var 连接目标: UUID?
     private(set) var 发出的帧: [Data] = []
     private var 看到的: [找到的设备] = []
 
@@ -34,8 +37,17 @@ final class 假蓝牙: 蓝牙传输 {
 
     func 连接(_ id: UUID) {
         动作.append("连接")
+        连接目标 = id
         连接状态 = .正在连接
     }
+
+    func 停止扫描() {
+        guard 连接状态 == .正在扫描 else { return }
+        动作.append("停止扫描")
+        连接状态 = .没连接
+    }
+
+    func 是上次的设备(_ 设备: 找到的设备) -> Bool { 设备.id == 上次设备?.id }
 
     func 回连() {
         动作.append("回连")
@@ -85,8 +97,8 @@ final class 假蓝牙: 蓝牙传输 {
 }
 
 /// 扫描看到的一台设备。
-func 一台设备(_ 名字: String, 录音豆: Bool = true) -> 找到的设备 {
-    找到的设备(FoundDevice(id: UUID(), name: 名字, rssi: -50, mac: "AA:BB:CC:DD:EE:01", bound: true, isBean: 录音豆))
+func 一台设备(_ 名字: String, 录音豆: Bool = true, MAC: String? = "AA:BB:CC:DD:EE:01") -> 找到的设备 {
+    找到的设备(FoundDevice(id: UUID(), name: 名字, rssi: -50, mac: MAC, bound: true, isBean: 录音豆))
 }
 
 // MARK: - 假时间
