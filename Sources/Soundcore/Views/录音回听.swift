@@ -489,23 +489,6 @@ struct 录音回听: View {
                 异常提示("主题分组失败 · \(错误)")
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("转录请求过程").font(.footnote.weight(.semibold))
-                if let 过程 = 转录.请求过程[编号] {
-                    ForEach(过程.indices, id: \.self) { 索引 in
-                        Text(过程[索引])
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                } else {
-                    Text("本次启动尚无请求记录").font(.caption).foregroundStyle(次要色)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(9)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
-
             if let 稿, 稿.有文字 {
                 let 主题 = 稿.主题列表 ?? []
                 let 主题起点 = Dictionary(主题.enumerated().map { ($0.element.start, $0.offset) },
