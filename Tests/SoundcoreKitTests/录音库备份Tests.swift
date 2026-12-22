@@ -156,3 +156,96 @@ private func 建测试库() throws -> (根: URL, 源: URL, 目标: URL, 库: 本
     try #expect(Set(文件管理.contentsOfDirectory(atPath: 目标.path)) ==
                 Set((Array(发布目录.suffix(5)) + [其他, 仅模仿目录名, 半成品, 链接]).map(\.lastPathComponent)))
 }
+
+@Test(arguments: [true, false])
+@MainActor func 恢复备份覆盖现有库并重新载入内容(含音频: Bool) async throws {
+    let (根, 源, 目标, 库) = try 建测试库()
+    defer { try? FileManager.default.removeItem(at: 根) }
+    let 音频 = 真包.取(1)[0]
+    for id: UInt32 in [1, 2] {
+        try await 库.收下(.init(编号: id, 开始时间: .now, 时长: 0.02, 标记: [], 音频: 音频))
+    }
+    try 库.设置标题("备份时标题", 编号: 1)
+    try 库.移入回收站([2])
+    let 稿 = 转录控制器.文字稿(采样率: 48_000, 段落列表: [.init(开始帧: 0, 结束帧: 960, 文字: "备份时文字")])
+    try JSONEncoder().encode(稿).write(to: 源.appendingPathComponent("文字稿/1.json"))
+    let 转录 = try 转录控制器(目录: 源.appendingPathComponent("文字稿"))
+    let 整理 = try 整理控制器(目录: 源.appendingPathComponent("整理"))
+    try 整理.保存摘要("备份时摘要", 编号: 1, 稿: 稿)
+    try 整理.切换标签("试点", 于: .init(1, .摘要))
+    let 快照 = try 库.备份快照(应用目录: 源, 时间: .now, 包含原始音频: 含音频)
+    let 备份地址 = try await 快照.写入(目标: 目标) { _ in }
+    let 台账 = 源.appendingPathComponent("设备台账.json")
+    let 设备 = try 设备控制器(蓝牙: 假蓝牙(), 录音库: 库, 台账文件: 台账)
+    let 其他数据 = 源.appendingPathComponent("其他数据")
+    try Data("保留".utf8).write(to: 其他数据)
+    try await 库.收下(.init(编号: 3, 开始时间: .now, 时长: 0.02, 标记: [], 音频: 音频))
+    try 转录.编辑(编号: 1, 段落: 0, 文字: "备份后文字")
+    try 整理.保存摘要("备份后摘要", 编号: 1, 稿: 稿)
+
+    let 偏好名 = "恢复测试-\(UUID())"
+    let 偏好 = try #require(UserDefaults(suiteName: 偏好名))
+    defer { 偏好.removePersistentDomain(forName: 偏好名) }
+    let 备份 = 备份控制器(录音库: 库, 应用目录: 源, 偏好: 偏好)
+    var 配置 = 备份.当前配置
+    配置.目录 = 目标.path
+    try 备份.保存(配置)
+    let 选择 = try #require(try await 备份.列出可恢复备份().first)
+    #expect(选择.含音频 == 含音频)
+    try await 备份.恢复(选择, 转录: 转录, 整理: 整理, 设备: 设备)
+
+    #expect(备份.库版本 == 1)
+    #expect(库.列表.map(\.标题) == ["备份时标题"])
+    #expect(库.回收站.map(\.编号) == [2])
+    #expect(库.跳过同步(2))
+    #expect((库.已下载的录音()[1] != nil) == 含音频)
+    #expect(转录.文字稿列表[1]?.段落列表[0].文字 == "备份时文字")
+    #expect(整理.结果列表[1]?.摘要 == "备份时摘要")
+    #expect(整理.标签(.init(1, .摘要)) == ["试点"])
+    let 文件管理 = FileManager.default
+    #expect(文件管理.fileExists(atPath: 库.回听文件(编号: 1).path) == 含音频)
+    #expect(!文件管理.fileExists(atPath: 库.回听文件(编号: 3).path))
+    #expect(文件管理.fileExists(atPath: 备份地址.path))
+    try #expect(Data(contentsOf: 其他数据) == Data("保留".utf8))
+
+    if !含音频 {
+        let 再备份 = try 库.备份快照(应用目录: 源, 时间: .now)
+        #expect(!再备份.包含原始音频)
+        _ = try await 再备份.写入(目标: 目标) { _ in }
+        try await 库.收下(.init(编号: 1, 开始时间: .now, 时长: 0.02, 标记: [], 音频: 音频))
+        #expect(库.已下载的录音()[1] != nil)
+        #expect(库.列表.map(\.标题) == ["备份时标题"])
+    }
+}
+
+@Test @MainActor func 校验损坏与换库中断都保留原库() async throws {
+    let (根, 源, 目标, 库) = try 建测试库()
+    defer { try? FileManager.default.removeItem(at: 根) }
+    try await 库.收下(.init(编号: 1, 开始时间: .now, 时长: 0.02, 标记: [], 音频: 真包.取(1)[0]))
+    try 库.设置标题("旧快照", 编号: 1)
+    let 快照 = try 库.备份快照(应用目录: 源, 时间: .now)
+    let 备份地址 = try await 快照.写入(目标: 目标) { _ in }
+    try 库.设置标题("当前库", 编号: 1)
+    let 选择 = try #require(录音库恢复.列出(目标).first)
+    let 恢复 = 录音库恢复(应用目录: 源)
+
+    let WAV = 备份地址.appendingPathComponent("录音/1.wav")
+    let 完整 = try Data(contentsOf: WAV)
+    var 损坏 = 完整
+    损坏[损坏.startIndex] ^= 1
+    try 损坏.write(to: WAV)
+    await #expect(throws: 恢复校验错误.self) { try await 恢复.暂存(选择) { _ in } }
+    try 恢复.收尾()
+    try #expect(本机录音库(目录: 源.appendingPathComponent("录音")).列表.first?.标题 == "当前库")
+
+    try 完整.write(to: WAV)
+    try await 恢复.暂存(选择) { _ in }
+    let 文件管理 = FileManager.default
+    // 模拟进程在首个目录换入之后退出。启动恢复应该整库回滚。
+    try 文件管理.moveItem(at: 源.appendingPathComponent("录音"), to: 恢复.旧库.appendingPathComponent("录音"))
+    try 文件管理.moveItem(at: 恢复.新库.appendingPathComponent("录音"), to: 源.appendingPathComponent("录音"))
+    try 备份控制器.处理上次恢复(应用目录: 源)
+    try #expect(本机录音库(目录: 源.appendingPathComponent("录音")).列表.first?.标题 == "当前库")
+    #expect(!文件管理.fileExists(atPath: 恢复.事务.path))
+    #expect(文件管理.fileExists(atPath: 备份地址.path))
+}

@@ -45,6 +45,8 @@ struct 录音回听: View {
     let 编辑标签: (整理控制器.键) -> Void
     let 命中帧: Int64?
     let 搜索定位序号: Int?
+    let 备份: 备份控制器
+    let 库版本: Int
     @State private var 显示转录设置 = false
     @State private var 当前段落帧: Int64?
     @State private var 播放条定位序号: UUID?
@@ -159,6 +161,9 @@ struct 录音回听: View {
             else if 转录.文字稿列表[编号]?.有文字 == true { 当前页签 = .摘要 }
             定位命中()
         }
+        .onChange(of: 备份.恢复锁定) { _, 锁定 in
+            if 锁定 { 回听.暂停() }
+        }
         .onChange(of: 标签页) { 定位标签页() }
         .onChange(of: 标签定位) { 定位标签页() }
         .onChange(of: 当前页签) { 旧页, _ in
@@ -195,6 +200,7 @@ struct 录音回听: View {
 
     @discardableResult
     private func 自动保存摘要() -> Bool {
+        guard 库版本 == 备份.库版本, !备份.恢复锁定 else { return false }
         guard let 摘要草稿 else { return true }
         do {
             try 整理.保存摘要(摘要草稿, 编号: 编号, 稿: 摘要来源稿)
@@ -228,6 +234,7 @@ struct 录音回听: View {
 
     @discardableResult
     private func 自动保存正文() -> Bool {
+        guard 库版本 == 备份.库版本, !备份.恢复锁定 else { return false }
         guard let 编辑索引 else { return true }
         let 正文 = 编辑文字.trimmingCharacters(in: .whitespacesAndNewlines)
         do {

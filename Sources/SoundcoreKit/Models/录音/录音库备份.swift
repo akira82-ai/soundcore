@@ -38,7 +38,7 @@ struct 录音库备份: Sendable {
 
     // 固定源文件的 inode。录音库与内容控制器以替换文件的方式保存，后续编辑不会改写快照。
     @MainActor
-    static func 建快照(应用目录: URL, 索引: Data, 录音编号: [UInt32], 创建时间: Date, 包含原始音频: Bool) throws -> Self {
+    static func 建快照(应用目录: URL, 索引: Data, 录音编号: [UInt32], 音频编号: Set<UInt32>, 创建时间: Date, 包含原始音频: Bool) throws -> Self {
         let 文件管理 = FileManager.default
         let 快照 = try 文件管理.url(for: .itemReplacementDirectory, in: .userDomainMask,
                                      appropriateFor: 应用目录, create: true)
@@ -53,7 +53,7 @@ struct 录音库备份: Sendable {
                 throw 备份错误(说明: "标签变更尚未保存完整，请完成后重试备份。")
             }
             for 编号 in 录音编号 {
-                if 包含原始音频 {
+                if 包含原始音频, 音频编号.contains(编号) {
                     for 路径 in ["录音/\(编号).ogg", "录音/\(编号).wav"] {
                         try 固定文件(路径, 应用目录: 应用目录, 快照: 快照, 可缺失: false)
                     }
@@ -195,7 +195,7 @@ struct 录音库备份: Sendable {
         时间.ISO8601Format().replacingOccurrences(of: ":", with: "-")
     }
 
-    private static func 读取(_ 地址: URL, 写入: FileHandle?, 进度: (Int) async -> Void) async throws -> SHA256.Digest {
+    static func 读取(_ 地址: URL, 写入: FileHandle?, 进度: (Int) async -> Void) async throws -> SHA256.Digest {
         let 读取句柄 = try FileHandle(forReadingFrom: 地址)
         defer { try? 读取句柄.close() }
         var 校验 = SHA256()

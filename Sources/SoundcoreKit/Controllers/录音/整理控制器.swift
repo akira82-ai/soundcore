@@ -59,6 +59,15 @@ public final class 整理控制器 {
     public private(set) var 标题建议列表: [UInt32: 标题建议] = [:]
     @ObservationIgnored private var 标题任务: [UInt32: Task<Void, Never>] = [:]
     private let 目录: URL
+    var 恢复锁定 = false
+    var 正在写内容: Bool { !处理中.isEmpty || !标题任务.isEmpty }
+
+    func 载入恢复库(_ 新库: 整理控制器) {
+        结果列表 = 新库.结果列表
+        草稿列表 = [:]
+        错误 = [:]
+        标题建议列表 = [:]
+    }
     private let 请求: (String, 类型) async throws -> 整理服务.产出
     private let 请求标题: (String) async throws -> String
 
@@ -99,7 +108,7 @@ public final class 整理控制器 {
     }
 
     public func 生成(_ 键: 键, 转录: 转录控制器) async {
-        guard let 稿 = 转录.文字稿列表[键.编号], 稿.有文字, 处理中.insert(键).inserted else { return }
+        guard !恢复锁定, let 稿 = 转录.文字稿列表[键.编号], 稿.有文字, 处理中.insert(键).inserted else { return }
         let 版本 = 来源(稿)
         错误[键] = nil
         defer { 处理中.remove(键) }
@@ -143,7 +152,7 @@ public final class 整理控制器 {
     }
 
     public func 生成标题(编号: UInt32, 稿: 转录控制器.文字稿?) {
-        guard let 稿, 稿.有文字, 标题任务[编号] == nil else { return }
+        guard !恢复锁定, let 稿, 稿.有文字, 标题任务[编号] == nil else { return }
         标题建议列表[编号] = .生成中
         标题任务[编号] = Task {
             defer { if !Task.isCancelled { 标题任务[编号] = nil } }
@@ -262,6 +271,7 @@ public final class 整理控制器 {
     }
 
     public func 删除标签(_ 名称: Set<String>) throws {
+        guard !恢复锁定 else { throw 备份错误(说明: "正在恢复录音库。") }
         try 完成待写标签删除()
         let 标识 = Set(名称.map(标签标识))
         func 保留(_ 标签: [String]?) -> [String]? {
@@ -338,6 +348,7 @@ public final class 整理控制器 {
     func 正在处理(_ 编号: UInt32) -> Bool { 处理中.contains { $0.编号 == 编号 } }
 
     func 清除内容(_ 编号: UInt32) throws {
+        guard !恢复锁定 else { throw 备份错误(说明: "正在恢复录音库。") }
         try 完成待写标签删除()
         try 清除录音文件(目录.appendingPathComponent("\(编号).json"))
         取消标题建议(编号: 编号)
@@ -350,6 +361,7 @@ public final class 整理控制器 {
     }
 
     private func 保存(_ 结果: 结果, 编号: UInt32) throws {
+        guard !恢复锁定 else { throw 备份错误(说明: "正在恢复录音库。") }
         try 完成待写标签删除()
         try 写入(结果, 编号: 编号)
         结果列表[编号] = 结果

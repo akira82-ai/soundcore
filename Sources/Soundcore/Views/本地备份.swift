@@ -10,7 +10,7 @@ struct 备份按钮位置: PreferenceKey {
     }
 }
 
-private enum 备份配色 {
+enum 备份配色 {
     static let 正文 = Color(red: 32 / 255, green: 39 / 255, blue: 53 / 255)
     static let 次要文字 = Color(red: 89 / 255, green: 103 / 255, blue: 122 / 255)
     static let 边框 = Color(red: 224 / 255, green: 229 / 255, blue: 237 / 255)
@@ -90,6 +90,7 @@ struct 本地备份按钮: View {
 struct 本地备份面板: View {
     let 备份: 备份控制器
     let 关闭: () -> Void
+    let 打开恢复: () -> Void
     @State private var 草稿: 备份控制器.配置
     @State private var 时间输入: String
     @State private var 份数输入: String
@@ -99,9 +100,10 @@ struct 本地备份面板: View {
 
     private enum 输入项: Hashable { case 目录, 时间, 份数 }
 
-    init(备份: 备份控制器, 关闭: @escaping () -> Void) {
+    init(备份: 备份控制器, 关闭: @escaping () -> Void, 打开恢复: @escaping () -> Void) {
         self.备份 = 备份
         self.关闭 = 关闭
+        self.打开恢复 = 打开恢复
         let 配置 = 备份.当前配置
         _草稿 = State(initialValue: 配置)
         _时间输入 = State(initialValue: Self.格式化时间(配置))
@@ -183,7 +185,10 @@ struct 本地备份面板: View {
             Toggle(isOn: $草稿.不备份原始音频) { Text("不备份原始音频") }
                 .toggleStyle(备份复选框样式())
                 .frame(minHeight: 32)
-            HStack(spacing: 10) {
+            HStack(spacing: 6) {
+                Button("从备份恢复…", action: 打开恢复)
+                    .buttonStyle(备份面板按钮样式())
+                    .disabled(备份.正在备份 || 备份.恢复锁定)
                 Spacer(minLength: 0)
                 Button(失败 ? "重试备份" : "立即备份") {
                     配置反馈 = nil
@@ -191,7 +196,7 @@ struct 本地备份面板: View {
                     备份.立即备份()
                 }
                 .buttonStyle(备份面板按钮样式())
-                .disabled(备份.正在备份 || 备份.当前配置.目录.isEmpty)
+                .disabled(备份.正在备份 || 备份.恢复锁定 || 备份.当前配置.目录.isEmpty)
                 Button("保存配置", action: 保存)
                     .buttonStyle(备份面板按钮样式(主要: true))
                     .disabled(草稿.目录.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -307,7 +312,7 @@ struct 本地备份面板: View {
     }
 }
 
-private struct 备份面板按钮样式: ButtonStyle {
+struct 备份面板按钮样式: ButtonStyle {
     var 主要 = false
     var 水平内距: CGFloat = 9
     var 高度: CGFloat = 28

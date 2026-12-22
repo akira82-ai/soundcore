@@ -114,6 +114,8 @@ public final class 设备控制器 {
     public private(set) var 连接失败 = false
     public private(set) var 同步断开 = false
     public internal(set) var 下载队列: [UInt32] = []
+    var 恢复锁定 = false
+    var 正在传输录音: Bool { 正在下载 != nil || !正在存的.isEmpty || !下载队列.isEmpty }
     /// 上次在录音豆里、这次不在了的录音，本机删过的不算。一次连接报一次。
     public internal(set) var 不见的录音: [UInt32] = []
     /// 不见的里面，本机没下载过的有几条。

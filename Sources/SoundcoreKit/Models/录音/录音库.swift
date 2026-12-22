@@ -59,6 +59,8 @@ public final class 本机录音库: 录音库 {
     let 目录: URL
     private var 索引: [条目]
     private var 正在写入: Set<UInt32> = []
+    var 正在存录音: Bool { !正在写入.isEmpty }
+    var 恢复锁定 = false
 
     public enum 删除状态: String, Codable {
         case 回收站, 清理中, 已清理
@@ -74,6 +76,7 @@ public final class 本机录音库: 录音库 {
         public var 已加星: Bool? = nil
         public fileprivate(set) var 删除: 删除状态? = nil
         fileprivate var 自定义标题: String? = nil
+        fileprivate var 缺少音频: Bool? = nil
 
         public var 录制时间: Date? { 开始时间 ?? RemoteFile(id: 编号, durationMs: 0).startDate }
 
@@ -102,7 +105,7 @@ public final class 本机录音库: 录音库 {
     func 找条目(_ 编号: UInt32) -> 条目? { 索引.first { $0.编号 == 编号 } }
 
     public func 已下载的录音() -> [UInt32: TimeInterval] {
-        Dictionary(索引.map { ($0.编号, $0.时长) }, uniquingKeysWith: { 前, _ in 前 })
+        Dictionary(索引.filter { $0.缺少音频 != true }.map { ($0.编号, $0.时长) }, uniquingKeysWith: { 前, _ in 前 })
     }
 
     public var 列表: [条目] { 索引.filter { $0.删除 == nil } }
@@ -126,6 +129,7 @@ public final class 本机录音库: 录音库 {
     }
 
     func 彻底删除(_ 编号: Set<UInt32>, 清除内容: (UInt32) throws -> Void) throws {
+        guard !恢复锁定 else { throw 备份错误(说明: "正在恢复录音库。") }
         let 目标 = Set(回收站.map(\.编号)).intersection(编号)
         guard 正在写入.isDisjoint(with: 目标) else { throw 录音库错误("录音正在同步，请稍后重试") }
         try 更改索引 { 条目 in
@@ -169,6 +173,7 @@ public final class 本机录音库: 录音库 {
     }
 
     public func 收下(_ 录音: 下载好的录音) async throws {
+        guard !恢复锁定 else { throw 备份错误(说明: "正在恢复录音库。") }
         guard !跳过同步(录音.编号) else { return }
         guard 正在写入.insert(录音.编号).inserted else { throw 录音库错误("录音正在写入") }
         defer { 正在写入.remove(录音.编号) }
@@ -190,17 +195,47 @@ public final class 本机录音库: 录音库 {
     func 备份快照(应用目录: URL, 时间: Date, 包含原始音频: Bool = true) throws -> 录音库备份 {
         let 可备份 = 索引.filter { $0.删除 != .已清理 }
         let 编号 = 可备份.map(\.编号)
-        guard !包含原始音频 || 正在写入.isDisjoint(with: 编号) else {
+        let 音频编号 = Set(可备份.filter { $0.缺少音频 != true }.map(\.编号))
+        guard !包含原始音频 || 正在写入.isDisjoint(with: 音频编号) else {
             throw 备份错误(说明: "录音正在同步写入，请稍后重试备份。")
         }
         guard !可备份.contains(where: { $0.删除 == .清理中 }) else {
             throw 备份错误(说明: "有录音尚未完成清理，请处理后重试备份。")
         }
         return try 录音库备份.建快照(应用目录: 应用目录, 索引: JSONEncoder().encode(索引),
-                                  录音编号: 编号, 创建时间: 时间, 包含原始音频: 包含原始音频)
+                                  录音编号: 编号, 音频编号: 音频编号, 创建时间: 时间,
+                                  包含原始音频: 包含原始音频 && (编号.isEmpty || !音频编号.isEmpty))
+    }
+
+    func 载入恢复库(_ 新库: 本机录音库) {
+        索引 = 新库.索引
+    }
+
+    nonisolated static func 校验恢复索引(目录: URL, 路径: Set<String>, 含音频: Bool) throws {
+        let 文件 = 目录.appendingPathComponent("录音/录音索引.json")
+        var 条目列表 = try JSONDecoder().decode([条目].self, from: Data(contentsOf: 文件))
+        guard Set(条目列表.map(\.编号)).count == 条目列表.count,
+              !条目列表.contains(where: { $0.删除 == .清理中 }) else {
+            throw 备份错误(说明: "备份录音索引包含重复录音或未完成的清理。")
+        }
+        var 预期: Set<String> = ["录音/录音索引.json"]
+        for i in 条目列表.indices where 条目列表[i].删除 != .已清理 {
+            let 编号 = 条目列表[i].编号
+            for 内容 in ["文字稿/\(编号).json", "整理/\(编号).json"] where 路径.contains(内容) {
+                预期.insert(内容)
+            }
+            if 含音频, 条目列表[i].缺少音频 != true {
+                预期.formUnion(["录音/\(编号).wav", "录音/\(编号).ogg"])
+            } else {
+                条目列表[i].缺少音频 = true
+            }
+        }
+        guard 预期 == 路径 else { throw 备份错误(说明: "备份文件与录音索引不匹配。") }
+        if !含音频 { try JSONEncoder().encode(条目列表).write(to: 文件, options: .atomic) }
     }
 
     private func 存索引(_ 要存的: [条目]) throws {
+        guard !恢复锁定 else { throw 备份错误(说明: "正在恢复录音库。") }
         let 文件 = 目录.appendingPathComponent(Self.索引文件名)
         do { try JSONEncoder().encode(要存的).write(to: 文件, options: .atomic) }
         catch { throw 录音库错误("写不了录音索引 \(文件.path)：\(error)") }

@@ -102,6 +102,16 @@ public final class 转录控制器 {
     public private(set) var 已配置密钥 = false
     public private(set) var 密钥状态错误: String?
     private let 目录: URL
+    var 恢复锁定 = false
+    var 正在写内容: Bool { !执行中.isEmpty || !正在分组.isEmpty }
+
+    func 载入恢复库(_ 新库: 转录控制器) {
+        文字稿列表 = 新库.文字稿列表
+        任务列表 = [:]
+        请求过程 = [:]
+        状态列表 = [:]
+        分组错误 = [:]
+    }
 
     public func 刷新密钥状态() {
         do {
@@ -140,7 +150,7 @@ public final class 转录控制器 {
     }
 
     public func 开始(编号: UInt32, 音频: URL) {
-        guard 执行中[编号] == nil else { return }
+        guard !恢复锁定, 执行中[编号] == nil else { return }
         if 任务列表[编号] == nil { 请求过程[编号] = nil }
         分组错误[编号] = nil
         记录("开始转录", 编号: 编号)
@@ -203,7 +213,7 @@ public final class 转录控制器 {
     }
 
     func 生成主题(编号: UInt32, 请求: ([段落]) async throws -> [主题]) async {
-        guard !正在分组.contains(编号), 执行中[编号] == nil,
+        guard !恢复锁定, !正在分组.contains(编号), 执行中[编号] == nil,
               任务列表[编号] == nil, let 原稿 = 文字稿列表[编号],
               原稿.已完成, 原稿.有文字 else { return }
         正在分组.insert(编号)
@@ -229,6 +239,7 @@ public final class 转录控制器 {
     func 正在处理(_ 编号: UInt32) -> Bool { 执行中[编号] != nil }
 
     func 清除内容(_ 编号: UInt32) throws {
+        guard !恢复锁定 else { throw 备份错误(说明: "正在恢复录音库。") }
         try 清除录音文件(文件(编号, 工作中: false))
         try 清除录音文件(文件(编号, 工作中: true))
         文字稿列表[编号] = nil
@@ -243,6 +254,7 @@ public final class 转录控制器 {
     }
 
     private func 保存(_ 稿: 文字稿, 到 文件: URL) throws {
+        guard !恢复锁定 else { throw 备份错误(说明: "正在恢复录音库。") }
         try JSONEncoder().encode(稿).write(to: 文件, options: .atomic)
     }
 

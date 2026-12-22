@@ -27,6 +27,7 @@ struct 应用入口: App {
         let 录音目录 = 应用目录.appendingPathComponent("录音", isDirectory: true)
         let 设备: 设备控制器
         do {
+            try 备份控制器.处理上次恢复(应用目录: 应用目录)
             let 录音库 = try 本机录音库(目录: 录音目录)
             self.转录 = try .init(目录: 应用目录.appendingPathComponent("文字稿", isDirectory: true))
             self.整理 = try .init(目录: 应用目录.appendingPathComponent("整理", isDirectory: true))

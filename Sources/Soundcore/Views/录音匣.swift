@@ -29,6 +29,7 @@ struct 录音匣: View {
     let 整理: 整理控制器
     let 备份: 备份控制器
     @State private var 显示备份 = false
+    @State private var 显示恢复 = false
     @State private var 刚完成: 本机录音库.条目?
     @State private var 当前范围: 范围 = .全部
     @State private var 显示全部标签 = false
@@ -186,8 +187,8 @@ struct 录音匣: View {
                        窄详情: 几何.size.width - 左栏宽度 - 列表宽度 - 2 * 边距 <= 330)
                 }
             }
-            .disabled(显示标签弹窗 || 显示设备连接)
-            .accessibilityHidden(显示标签弹窗 || 显示设备连接)
+            .disabled(显示标签弹窗 || 显示设备连接 || 显示恢复 || 备份.恢复锁定)
+            .accessibilityHidden(显示标签弹窗 || 显示设备连接 || 显示恢复 || 备份.恢复锁定)
             .overlay {
                 if 显示标签弹窗 {
                     ZStack {
@@ -226,7 +227,10 @@ struct 录音匣: View {
                                 .contentShape(Rectangle())
                                 .onTapGesture { 显示备份 = false }
                                 .accessibilityHidden(true)
-                            本地备份面板(备份: 备份) { 显示备份 = false }
+                            本地备份面板(备份: 备份, 关闭: { 显示备份 = false }, 打开恢复: {
+                                显示备份 = false
+                                显示恢复 = true
+                            })
                                 .padding(.top, 顶部)
                                 .padding(.trailing, 面板.size.width - 按钮.maxX)
                         }
@@ -246,6 +250,28 @@ struct 录音匣: View {
                     }
                 }
             }
+            .overlay {
+                if 显示恢复 {
+                    ZStack {
+                        Color(red: 27 / 255, green: 43 / 255, blue: 69 / 255).opacity(0.25)
+                            .ignoresSafeArea()
+                            .onTapGesture { }
+                            .accessibilityHidden(true)
+                        恢复录音库弹窗(备份: 备份, 转录: 转录, 整理: 整理, 设备: 设备,
+                                 列表高度: min(304, max(76, 几何.size.height - 240)),
+                                 关闭: { 显示恢复 = false })
+                    }
+                }
+            }
+        }
+        .onChange(of: 备份.库版本) { _, _ in
+            当前范围 = .全部
+            当前标签 = nil
+            选中结果 = nil
+            刚完成 = nil
+            多选中 = false
+            勾选 = []
+            重置范围搜索()
         }
         .onChange(of: 设备.连接阶段) { _, 阶段 in
             if 阶段 == nil { 显示设备连接 = false }
@@ -831,9 +857,10 @@ struct 录音匣: View {
                         初始整理页: 标签页 ?? (当前范围 == .待整理 ? 待整理项(条目.编号).first : nil),
                         标签页: 标签页, 标签定位: 标签定位, 打开标签: 打开标签,
                         编辑标签键: 编辑标签键, 编辑标签: 显示标签选择器,
-                        命中帧: 定位?.帧, 搜索定位序号: 定位?.序号
+                        命中帧: 定位?.帧, 搜索定位序号: 定位?.序号,
+                        备份: 备份, 库版本: 备份.库版本
                     )
-                    .id(条目.编号)
+                    .id([Int(条目.编号), 备份.库版本])
                     if 刚完成 != nil && 有下一条 {
                         Button("处理下一条 →") { 刚完成 = nil; 选中 = nil; 详情命中 = nil }
                     }
