@@ -2,6 +2,53 @@ import Foundation
 import Testing
 @testable import SoundcoreKit
 
+@Test @MainActor func 删除关键事项落盘，并从待确认草稿移除同一条() async throws {
+    let 目录 = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: 目录) }
+    let 稿目录 = 目录.appendingPathComponent("稿")
+    let 整理目录 = 目录.appendingPathComponent("整理")
+    try FileManager.default.createDirectory(at: 稿目录, withIntermediateDirectories: true)
+    let 稿 = 转录控制器.文字稿(采样率: 1, 段落列表: [.init(开始帧: 0, 结束帧: 1, 文字: "原稿")])
+    try JSONEncoder().encode(稿).write(to: 稿目录.appendingPathComponent("1.json"))
+    let 转录 = try 转录控制器(目录: 稿目录)
+    let 整理 = try 整理控制器(目录: 整理目录) { _, _ in
+        .init(摘要: nil, 待办列表: [
+            .init(category: .行动, text: "发计划"),
+            .init(category: .决定与约束, text: "仅一个团队")
+        ])
+    }
+    let 键 = 整理控制器.键(1, .待办)
+    await 整理.生成(键, 转录: 转录)
+    try 整理.切换标签("试点", 于: 键)
+    let 初始 = try #require(整理.结果列表[1]?.待办列表)
+    整理.切换待办(1, 初始[0].id)
+    整理.切换待办(1, 初始[1].id)
+    await 整理.生成(键, 转录: 转录)
+    #expect(整理.草稿列表[键]?.内容.待办列表?.last?.id == 初始[1].id)
+
+    let 结果文件 = 整理目录.appendingPathComponent("1.json")
+    let 临时路径 = 目录.appendingPathComponent("原结果")
+    try FileManager.default.moveItem(at: 结果文件, to: 临时路径)
+    try FileManager.default.createDirectory(at: 结果文件, withIntermediateDirectories: false)
+    #expect(throws: (any Error).self) { try 整理.删除待办(1, 初始[1].id) }
+    #expect(整理.结果列表[1]?.待办列表?.count == 2)
+    #expect(整理.草稿列表[键]?.内容.待办列表?.count == 2)
+    try FileManager.default.removeItem(at: 结果文件)
+    try FileManager.default.moveItem(at: 临时路径, to: 结果文件)
+
+    try 整理.删除待办(1, 初始[1].id)
+    #expect(整理.草稿列表[键]?.内容.待办列表?.map(\.id) == [初始[0].id])
+    整理.确认(键, 稿: 稿)
+    let 重开 = try 整理控制器(目录: 整理目录)
+    #expect(重开.结果列表[1]?.待办列表?.map(\.id) == [初始[0].id])
+    #expect(重开.结果列表[1]?.待办列表?.map(\.完成) == [true])
+    #expect(重开.标签(键) == ["试点"])
+
+    try 整理.删除待办(1, 初始[0].id)
+    #expect(整理.结果列表[1]?.待办列表 == [])
+    #expect(整理.已有(键))
+}
+
 @Test @MainActor func 待办整理按文字稿版本选择直接更新或预览并保留勾选() async throws {
     let 目录 = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: 目录) }

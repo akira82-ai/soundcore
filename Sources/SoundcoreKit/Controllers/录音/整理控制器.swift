@@ -218,6 +218,20 @@ public final class 整理控制器 {
         } catch { 错误[键] = error.localizedDescription }
     }
 
+    public func 删除待办(_ 编号: UInt32, _ id: UUID) throws {
+        guard var 结果 = 结果列表[编号],
+              let 索引 = 结果.待办列表?.firstIndex(where: { $0.id == id }) else { return }
+        结果.待办列表?.remove(at: 索引)
+        try 保存(结果, 编号: 编号)
+
+        let 键 = 键(编号, .待办)
+        if let 草稿 = 草稿列表[键] {
+            var 内容 = 草稿.内容
+            内容.待办列表?.removeAll { $0.id == id }
+            草稿列表[键] = .init(来源: 草稿.来源, 内容: 内容)
+        }
+    }
+
     public var 标签目录: [String] {
         var 已见: Set<String> = []
         return 结果列表.values.flatMap { $0.创建过的标签 ?? [] }

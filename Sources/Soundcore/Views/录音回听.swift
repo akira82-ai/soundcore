@@ -1,5 +1,10 @@
+import AppKit
 import SoundcoreKit
 import SwiftUI
+
+private enum 关键事项焦点: Hashable {
+    case 页签(String), 删除(UUID)
+}
 
 struct 录音回听: View {
     private enum 页签: String, CaseIterable {
@@ -51,6 +56,9 @@ struct 录音回听: View {
     @State private var 待滚动切片: 切片定位?
     @State private var 滚动请求 = UUID()
     @State private var 所选变更: Set<UUID> = []
+    @State private var 待确认删除: UUID?
+    @State private var 删除事项错误: String?
+    @FocusState private var 事项焦点: 关键事项焦点?
     @State private var 编辑错误: String?
     @FocusState private var 聚焦段落: Int?
     @State private var 摘要草稿: String?
@@ -117,6 +125,7 @@ struct 录音回听: View {
                         .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.plain)
+                    .focused($事项焦点, equals: .页签(页.rawValue))
                     .accessibilityAddTraits(当前页签 == 页 ? .isSelected : [])
                 }
             }
@@ -155,6 +164,8 @@ struct 录音回听: View {
         .onChange(of: 当前页签) { 旧页, _ in
             if 旧页 == .摘要 { 自动保存摘要() }
             所选变更.removeAll()
+            待确认删除 = nil
+            删除事项错误 = nil
         }
         .onChange(of: 搜索定位序号) { 定位命中() }
         .onChange(of: 聚焦段落) { _, 新段落 in
@@ -296,6 +307,7 @@ struct 录音回听: View {
             }
             if 类型 == .摘要 { 摘要正文 }
             if 类型 == .待办, let 待办 = 结果?.待办列表 {
+                if let 删除事项错误 { 异常提示(删除事项错误) }
                 if 待办.isEmpty { Text("未发现关键事项").foregroundStyle(次要色) }
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(整理控制器.事项类别.allCases, id: \.self) { 类别 in
@@ -313,11 +325,14 @@ struct 录音回听: View {
                                 .padding(.bottom, 3)
                                 .accessibilityAddTraits(.isHeader)
                                 ForEach(同类) { 条 in
-                                    关键事项行(正文: 条.正文, 已确认: Binding(
-                                        get: { 条.完成 },
-                                        set: { _ in 整理.切换待办(编号, 条.id) }
-                                    ))
-                                    .padding(.vertical, 7)
+                                    关键事项行(
+                                        事项: 条,
+                                        已确认: Binding(get: { 条.完成 }, set: { _ in 整理.切换待办(编号, 条.id) }),
+                                        待确认删除: 待确认删除 == 条.id,
+                                        焦点: $事项焦点,
+                                        请求删除: { 操作删除事项(条.id, 待办: 待办) },
+                                        取消删除: { 待确认删除 = nil }
+                                    )
                                     .overlay(alignment: .bottom) { 边线色.frame(height: 1) }
                                 }
                             }
@@ -328,6 +343,39 @@ struct 录音回听: View {
             if 初始整理页 != nil && 整理.待整理(编号, 稿).contains(其他) {
                 Button("去\(其他.显示名称)") { 当前页签 = 其他 == .摘要 ? .摘要 : .待办 }
             }
+        }
+    }
+
+    private func 操作删除事项(_ id: UUID, 待办: [整理控制器.待办]) {
+        if let 事件 = NSApp.currentEvent {
+            switch 事件.type {
+            case .leftMouseDown, .leftMouseUp:
+                guard 事件.clickCount <= 1 else { return }
+            case .keyDown:
+                guard !事件.isARepeat else { return }
+            default: break
+            }
+        }
+        guard 待确认删除 == id else {
+            待确认删除 = id
+            return
+        }
+        待确认删除 = nil
+        do {
+            try 整理.删除待办(编号, id)
+            所选变更.remove(id)
+            删除事项错误 = nil
+            if 事项焦点 == .删除(id) {
+                let 顺序 = 整理控制器.事项类别.allCases.flatMap { 类别 in
+                    待办.filter { $0.显示类别 == 类别 }.map(\.id)
+                }
+                let 下一条 = 顺序.firstIndex(of: id).flatMap { 索引 in
+                    顺序.dropFirst(索引 + 1).first ?? 顺序.prefix(索引).last
+                }
+                事项焦点 = 下一条.map(关键事项焦点.删除) ?? .页签(页签.待办.rawValue)
+            }
+        } catch {
+            删除事项错误 = "删除事项失败。\(error.localizedDescription)"
         }
     }
 
@@ -982,25 +1030,113 @@ func 高亮(_ 正文: String, 搜索: String, 定位: Bool = false) -> Attribute
 }
 
 private struct 关键事项行: View {
-    let 正文: String
+    let 事项: 整理控制器.待办
     @Binding var 已确认: Bool
+    let 待确认删除: Bool
+    let 焦点: FocusState<关键事项焦点?>.Binding
+    let 请求删除: () -> Void
+    let 取消删除: () -> Void
+    @State private var 悬停行 = false
+    @State private var 悬停按钮 = false
+
+    private var 强调: Bool { 悬停按钮 || 焦点.wrappedValue == .删除(事项.id) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 6) {
-            Toggle(正文, isOn: $已确认)
-                .toggleStyle(.checkbox)
-                .labelsHidden()
-                .frame(height: 21)
-            Text(正文)
-                .font(.custom("PingFang SC", fixedSize: 14))
-                // 苹方 14 pt 在 macOS 上的默认行高为 20 pt。
-                .lineSpacing(1)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .onTapGesture { 已确认.toggle() }
-                .accessibilityHidden(true)
+        HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 6) {
+                Toggle(事项.正文, isOn: $已确认)
+                    .toggleStyle(.checkbox)
+                    .labelsHidden()
+                    .frame(height: 21)
+                Text(事项.正文)
+                    .font(.custom("PingFang SC", fixedSize: 14))
+                    // 苹方 14 pt 在 macOS 上的默认行高为 20 pt。
+                    .lineSpacing(1)
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { 已确认.toggle() }
+                    .accessibilityHidden(true)
+            }
+            Button(action: 请求删除) {
+                (待确认删除 ? 界面图标.勾选 : .回收站).图像()
+            }
+            .buttonStyle(事项删除样式(待确认: 待确认删除, 强调: 强调))
+            .accessibilityLabel("\(待确认删除 ? "确认删除" : "删除")：\(事项.正文)")
+            .help(待确认删除 ? "确认删除（Esc 取消）" : "删除事项")
+            .focused(焦点, equals: .删除(事项.id))
+            .onHover { 悬停按钮 = $0 }
+            .opacity(悬停行 || 待确认删除 || 强调 ? 1 : 0)
+            .allowsHitTesting(悬停行 || 待确认删除 || 强调)
+            .background {
+                if 待确认删除 { 事项删除取消监听(取消: 取消删除) }
+            }
         }
+        .padding(.vertical, 7)
+        .contentShape(Rectangle())
+        .onHover { 悬停行 = $0 }
+    }
+}
+
+private struct 事项删除样式: ButtonStyle {
+    let 待确认: Bool
+    let 强调: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let 底色: Color = switch (待确认, 强调, configuration.isPressed) {
+        case (true, _, true): Color(red: 247 / 255, green: 198 / 255, blue: 193 / 255)
+        case (true, true, _): Color(red: 250 / 255, green: 215 / 255, blue: 211 / 255)
+        case (true, _, _), (_, true, _): Color(red: 252 / 255, green: 232 / 255, blue: 230 / 255)
+        default: .clear
+        }
+        return configuration.label
+            .foregroundStyle(待确认 || 强调
+                ? Color(red: 161 / 255, green: 39 / 255, blue: 34 / 255)
+                : Color(red: 104 / 255, green: 117 / 255, blue: 135 / 255))
+            .frame(width: 24, height: 24)
+            .background(底色, in: RoundedRectangle(cornerRadius: 5))
+            .contentShape(Rectangle())
+    }
+}
+
+private struct 事项删除取消监听: NSViewRepresentable {
+    let 取消: () -> Void
+
+    func makeNSView(context: Context) -> 监听视图 {
+        let 视图 = 监听视图()
+        视图.取消 = 取消
+        视图.开始()
+        return 视图
+    }
+
+    func updateNSView(_ nsView: 监听视图, context: Context) {
+        nsView.取消 = 取消
+    }
+
+    static func dismantleNSView(_ nsView: 监听视图, coordinator: ()) {
+        if let 监听 = nsView.监听 { NSEvent.removeMonitor(监听) }
+    }
+
+    final class 监听视图: NSView {
+        var 取消: (() -> Void)?
+        var 监听: Any?
+
+        func 开始() {
+            监听 = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] 事件 in
+                guard let self, let window else { return 事件 }
+                if 事件.type == .keyDown {
+                    guard window.isKeyWindow, 事件.keyCode == 53 else { return 事件 }
+                    取消?()
+                    return nil
+                }
+                if 事件.window !== window || !bounds.contains(convert(事件.locationInWindow, from: nil)) {
+                    取消?()
+                }
+                return 事件
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
