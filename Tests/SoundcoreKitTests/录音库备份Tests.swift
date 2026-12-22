@@ -103,7 +103,7 @@ private func 建测试库() throws -> (根: URL, 源: URL, 目标: URL, 库: 本
     let 未来 = Date.now.addingTimeInterval(3 * 24 * 3600)
     备份.检查每日计划(现在: 未来)
     #expect(备份.正在备份)
-    备份.立即备份()
+    备份.立即备份(不备份原始音频: false)
     备份.检查每日计划(现在: 未来)
     for _ in 0..<200 where 备份.正在备份 { try await Task.sleep(for: .milliseconds(10)) }
     guard case .成功(自动: true, 无原始音频: true, 清理提示: nil) = 备份.当前状态 else {
@@ -248,4 +248,35 @@ private func 建测试库() throws -> (根: URL, 源: URL, 目标: URL, 库: 本
     try #expect(本机录音库(目录: 源.appendingPathComponent("录音")).列表.first?.标题 == "当前库")
     #expect(!文件管理.fileExists(atPath: 恢复.事务.path))
     #expect(文件管理.fileExists(atPath: 备份地址.path))
+}
+
+@Test(arguments: [true, false])
+@MainActor func 手动备份使用当前音频选项但保留已保存的配置(本次跳过音频: Bool) async throws {
+    let (根, 源, 目标, 库) = try 建测试库()
+    defer { try? FileManager.default.removeItem(at: 根) }
+    try await 库.收下(.init(编号: 1, 开始时间: .now, 时长: 0.02, 标记: [], 音频: 真包.取(1)[0]))
+
+    let 偏好名 = "手动备份测试-\(UUID())"
+    let 偏好 = try #require(UserDefaults(suiteName: 偏好名))
+    defer { 偏好.removePersistentDomain(forName: 偏好名) }
+    let 备份 = 备份控制器(录音库: 库, 应用目录: 源, 偏好: 偏好)
+    var 配置 = 备份.当前配置
+    配置.目录 = 目标.path
+    配置.不备份原始音频 = !本次跳过音频
+    try 备份.保存(配置)
+
+    备份.立即备份(不备份原始音频: 本次跳过音频)
+    for _ in 0..<200 where 备份.正在备份 { try await Task.sleep(for: .milliseconds(10)) }
+    guard case .成功(自动: false, let 无原始音频, 清理提示: nil) = 备份.当前状态 else {
+        Issue.record("手动备份没有成功：\(备份.当前状态)")
+        return
+    }
+    #expect(无原始音频 == 本次跳过音频)
+    let 归档 = try #require(try await 备份.列出可恢复备份().first)
+    #expect(归档.含音频 == !本次跳过音频)
+    for 文件 in ["录音/1.ogg", "录音/1.wav"] {
+        #expect(FileManager.default.fileExists(atPath: 归档.目录.appendingPathComponent(文件).path) == !本次跳过音频)
+    }
+    let 重新打开 = 备份控制器(录音库: 库, 应用目录: 源, 偏好: 偏好)
+    #expect(重新打开.当前配置.不备份原始音频 == 配置.不备份原始音频)
 }

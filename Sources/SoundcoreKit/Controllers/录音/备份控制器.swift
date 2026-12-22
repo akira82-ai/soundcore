@@ -164,14 +164,16 @@ package final class 备份控制器 {
         恢复进度 = 进度
     }
 
-    package func 立即备份() { 开始备份(计划: nil) }
+    package func 立即备份(不备份原始音频: Bool) {
+        开始备份(计划: nil, 不备份原始音频: 不备份原始音频)
+    }
 
     package func 检查每日计划(现在: Date = .now) {
         guard 当前配置.自动, !正在备份, !当前配置.目录.isEmpty,
               let 截至 = 已处理计划截至,
               let 最近 = Self.最近应执行时间(现在: 现在, 配置: 当前配置, 日历: .autoupdatingCurrent),
               最近 > 截至 else { return }
-        开始备份(计划: 最近)
+        开始备份(计划: 最近, 不备份原始音频: 当前配置.不备份原始音频)
     }
 
     static func 最近应执行时间(现在: Date, 配置: 配置, 日历: Calendar) -> Date? {
@@ -185,7 +187,7 @@ package final class 备份控制器 {
                             matchingPolicy: .nextTime, repeatedTimePolicy: .first)
     }
 
-    private func 开始备份(计划: Date?) {
+    private func 开始备份(计划: Date?, 不备份原始音频: Bool) {
         guard !恢复锁定, !正在备份, !当前配置.目录.isEmpty else { return }
         let 自动 = 计划 != nil
         let 配置 = 当前配置
@@ -198,7 +200,7 @@ package final class 备份控制器 {
             do {
                 // 先在主线程固定源库视图，再在后台复制和校验。
                 let 目标 = try 录音库备份.检查目标(目标, 应用目录: 应用目录)
-                let 快照 = try 库.备份快照(应用目录: 应用目录, 时间: .now, 包含原始音频: !配置.不备份原始音频)
+                let 快照 = try 库.备份快照(应用目录: 应用目录, 时间: .now, 包含原始音频: !不备份原始音频)
                 let 清理提示: String? = try await Task.detached(priority: .utility) { [weak self] in
                     let 新备份 = try await 快照.写入(目标: 目标) { [weak self] 进度 in
                         await self?.更新进度(自动: 自动, 进度: 进度)
