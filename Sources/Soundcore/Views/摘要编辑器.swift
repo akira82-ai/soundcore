@@ -7,22 +7,78 @@ struct 摘要编辑器: View {
     var 失焦: (() -> Void)?
     @State private var 高度: CGFloat = 28
     @State private var 错误: String?
+    @State private var 预览: 摘要图预览请求?
 
     var body: some View {
-        if let 错误 {
-            异常提示("摘要编辑器加载失败 · \(错误)")
-            Text(正文).textSelection(.enabled)
-        } else {
-            文稿网页(正文: 正文, 编辑: 编辑, 失焦: 失焦, 高度: $高度, 错误: $错误)
+        Group {
+            if let 错误 {
+                异常提示("摘要编辑器加载失败 · \(错误)")
+                Text(正文).textSelection(.enabled)
+            } else {
+                文稿网页(正文: 正文, 编辑: 编辑, 失焦: 失焦, 打开预览: { 图块, 窗口尺寸 in
+                    预览 = 摘要图预览请求(图块: 图块, 窗口尺寸: 窗口尺寸)
+                }, 高度: $高度, 错误: $错误)
                 .frame(height: 高度)
+            }
         }
+        .sheet(item: $预览) { 请求 in
+            摘要图预览(请求: 请求)
+        }
+    }
+}
+
+private struct 摘要图预览请求: Identifiable {
+    let id = UUID()
+    let 图块: String
+    let 窗口尺寸: CGSize
+}
+
+private struct 摘要图预览: View {
+    let 请求: 摘要图预览请求
+    @Environment(\.dismiss) private var 关闭
+    @State private var 实际大小 = false
+    @State private var 错误: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text("摘要图预览").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Picker("图片缩放", selection: $实际大小) {
+                    Text("适应窗口").tag(false)
+                    Text("实际大小").tag(true)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .disabled(错误 != nil)
+                Button("关闭") { 关闭() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            Divider()
+            if let 错误 {
+                异常提示("摘要图无法显示 · \(错误)")
+                    .padding(12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                文稿网页(正文: 请求.图块, 实际大小: 实际大小, 关闭预览: { 关闭() },
+                     高度: .constant(0), 错误: $错误)
+            }
+        }
+        .frame(width: min(1128, 请求.窗口尺寸.width - 32),
+               height: min(480, 请求.窗口尺寸.height - 38))
     }
 }
 
 private struct 文稿网页: NSViewRepresentable {
     let 正文: String
-    let 编辑: ((String) -> Void)?
-    let 失焦: (() -> Void)?
+    var 编辑: ((String) -> Void)?
+    var 失焦: (() -> Void)?
+    var 打开预览: ((String, CGSize) -> Void)?
+    var 实际大小: Bool?
+    var 关闭预览: (() -> Void)?
     @Binding var 高度: CGFloat
     @Binding var 错误: String?
 
@@ -32,7 +88,12 @@ private struct 文稿网页: NSViewRepresentable {
         let 配置 = WKWebViewConfiguration()
         配置.websiteDataStore = .nonPersistent()
         配置.userContentController.add(context.coordinator, name: "summary")
-        let 网页 = 摘要网页(frame: .zero, configuration: 配置)
+        let 网页: WKWebView
+        if 实际大小 == nil {
+            网页 = 摘要网页(frame: .zero, configuration: 配置)
+        } else {
+            网页 = WKWebView(frame: .zero, configuration: 配置)
+        }
         网页.underPageBackgroundColor = .clear
         网页.navigationDelegate = context.coordinator
         let 入口 = Bundle.录音匣资源.resourceURL!
@@ -58,6 +119,7 @@ private struct 文稿网页: NSViewRepresentable {
         private var 已加载 = false
         private var 渲染中 = false
         private var 已显示: String?
+        private var 已显示实际大小: Bool?
 
         init(_ 界面: 文稿网页) { self.界面 = 界面 }
 
@@ -80,12 +142,28 @@ private struct 文稿网页: NSViewRepresentable {
 
         func 更新(_ 网页: WKWebView) {
             let 正文 = 界面.正文.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard 已加载, !渲染中, 正文 != 已显示 else { return }
+            let 实际大小 = 界面.实际大小
+            guard 已加载, !渲染中, 正文 != 已显示 || 实际大小 != 已显示实际大小 else { return }
+            let 脚本: String
+            let 参数: [String: Any]
+            if let 实际大小 {
+                if 正文 == 已显示 {
+                    脚本 = "window.resizeSummaryFigure(actualSize)"
+                    参数 = ["actualSize": 实际大小]
+                } else {
+                    脚本 = "await window.renderSummaryFigure(markdown, actualSize)"
+                    参数 = ["markdown": 正文, "actualSize": 实际大小]
+                }
+            } else {
+                脚本 = "await window.renderSummary(markdown, readOnly)"
+                参数 = ["markdown": 正文, "readOnly": 界面.编辑 == nil]
+            }
             已显示 = 正文
+            已显示实际大小 = 实际大小
             渲染中 = true
             网页.callAsyncJavaScript(
-                "await window.renderSummary(markdown, readOnly)",
-                arguments: ["markdown": 正文, "readOnly": 界面.编辑 == nil],
+                脚本,
+                arguments: 参数,
                 in: nil, in: .page
             ) { [weak self, weak 网页] 结果 in
                 guard let self, let 网页 else { return }
@@ -102,7 +180,8 @@ private struct 文稿网页: NSViewRepresentable {
                   let 数据 = 消息.body as? [String: Any], let 类型 = 数据["kind"] as? String else { return }
             switch 类型 {
             case "height":
-                guard let 高度 = 数据["value"] as? Double, 高度.isFinite, 高度 >= 0 else { return }
+                guard 界面.实际大小 == nil,
+                      let 高度 = 数据["value"] as? Double, 高度.isFinite, 高度 >= 0 else { return }
                 界面.高度 = max(28, 高度)
             case "edit":
                 guard let 编辑 = 界面.编辑, let 正文 = 数据["value"] as? String else { return }
@@ -110,6 +189,12 @@ private struct 文稿网页: NSViewRepresentable {
                 编辑(正文)
             case "blur":
                 界面.失焦?()
+            case "preview":
+                guard let 打开 = 界面.打开预览, let 图块 = 数据["value"] as? String,
+                      let 窗口尺寸 = 消息.webView?.window?.contentView?.bounds.size else { return }
+                打开(图块, 窗口尺寸)
+            case "closePreview":
+                界面.关闭预览?()
             default:
                 break
             }

@@ -82,3 +82,31 @@ figure.summary-svg { overflow-x: auto; padding: 12px; }
 .summary-svg > div { min-width: 540px; }
 .summary-svg .ProseMirror { pointer-events: none; }
 .summary-svg img[src^="data:image/svg+xml,"] { display: block; width: 100%; height: auto; margin: 0; }
+.summary-zoomable { position: relative; cursor: zoom-in; }
+.summary-zoomable:not(.summary-svg) > ul { padding-inline-end: 24px; }
+.summary-figure-zoom {
+    position: absolute; top: 6px; inset-inline-end: 6px; z-index: 1;
+    width: 26px; height: 26px; padding: 0; cursor: zoom-in;
+    border: 1px solid var(--editor-line); border-radius: 6px;
+    background: var(--toolbar-background); color: var(--editor-accent);
+    font: 18px/1 -apple-system, sans-serif;
+}
+.summary-figure-zoom:hover { background: var(--editor-selected); }
+.summary-figure-zoom:focus-visible { outline: 2px solid var(--editor-accent); }
+
+.summary-preview-stage {
+    position: fixed; inset: 0; overflow: auto; overscroll-behavior: contain;
+    background: var(--editor-hover);
+}
+.summary-preview-mat {
+    display: grid; place-items: center; box-sizing: border-box;
+    min-width: 100%; min-height: 100%; width: max-content; padding: 12px;
+}
+.summary-preview-size { position: relative; overflow: hidden; }
+.summary-preview-size > img, .summary-preview-size > figure {
+    position: absolute; top: 0; left: 0; display: block; margin: 0; transform-origin: top left;
+}
+.summary-preview-size > img { background: #fff; }
+.summary-preview-size > figure {
+    width: 720px; box-sizing: border-box; background: var(--toolbar-background);
+}
