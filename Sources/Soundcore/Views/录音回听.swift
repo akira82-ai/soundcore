@@ -1077,7 +1077,7 @@ private struct 关键事项行: View {
             .opacity(悬停行 || 待确认删除 || 强调 ? 1 : 0)
             .allowsHitTesting(悬停行 || 待确认删除 || 强调)
             .background {
-                if 待确认删除 { 事项删除取消监听(取消: 取消删除) }
+                if 待确认删除 { 确认取消监听(取消: 取消删除) }
             }
         }
         .padding(.vertical, 7)
@@ -1107,7 +1107,7 @@ private struct 事项删除样式: ButtonStyle {
     }
 }
 
-private struct 事项删除取消监听: NSViewRepresentable {
+struct 确认取消监听: NSViewRepresentable {
     let 取消: () -> Void
 
     func makeNSView(context: Context) -> 监听视图 {

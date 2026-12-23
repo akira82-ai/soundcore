@@ -238,13 +238,13 @@ struct 录音匣: View {
                 }
             }
             .overlay {
-                if 显示设备连接, let 阶段 = 设备.连接阶段 {
+                if 显示设备连接 {
                     ZStack {
                         Color(red: 32 / 255, green: 48 / 255, blue: 70 / 255).opacity(0.31)
                             .ignoresSafeArea()
                             .accessibilityHidden(true)
-                        设备连接弹窗(设备: 设备, 阶段: 阶段) {
-                            设备.关闭连接窗口()
+                        录音豆管理弹窗(设备: 设备) {
+                            设备.关闭设备管理()
                             显示设备连接 = false
                         }
                     }
@@ -273,11 +273,8 @@ struct 录音匣: View {
             勾选 = []
             重置范围搜索()
         }
-        .onChange(of: 设备.连接阶段) { _, 阶段 in
-            if 阶段 == nil { 显示设备连接 = false }
-        }
         .onDisappear {
-            if 显示设备连接 { 设备.关闭连接窗口() }
+            if 显示设备连接 { 设备.关闭设备管理() }
         }
         .onChange(of: 编辑标签条目?.编号) { _, 编号 in
             if 编号 == nil { 编辑标签键 = nil }
@@ -488,8 +485,8 @@ struct 录音匣: View {
                 .font(字体(12))
             }
             录音豆状态卡(设备: 设备) {
-                设备.连接录音豆()
-                显示设备连接 = 设备.连接阶段 != nil
+                guard !显示设备连接 else { return }
+                显示设备连接 = 设备.打开设备管理()
             }
                 .padding(.bottom, 9)
         }

@@ -66,6 +66,8 @@ func reply(_ type: UInt8, _ id: UInt8, status: UInt8 = 1, _ payload: [UInt8] = [
     #expect(info.firmware == "04.92" && info.serial == "007f1d04cca3")
     #expect(info.usedKB == 2_000_000)
     #expect(info.caseBattery == 100 && info.caseFirmware == "01.10" && !info.caseCharging)
+    #expect(info.caseMACSuffix == "0506")
+    #expect(DeviceInfo(packet: Packet(raw: reply(0x01, 0x01, Array(p.prefix(44)))))?.caseMACSuffix == nil)
     #expect(info.recording)
 }
 

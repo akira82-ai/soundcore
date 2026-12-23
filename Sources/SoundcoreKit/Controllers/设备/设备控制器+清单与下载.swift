@@ -129,7 +129,8 @@ extension 设备控制器 {
     }
 
     private func 存台账() {
-        do { try 台账.存(到: 台账文件) }
+        guard 当前台账可保存 else { return }
+        do { try 台账.存(到: 当前台账文件) }
         catch {
             // 台账存不进去，下次比对可能把本机删的报成「不见了」。录音本身不受影响，记下来接着走
             日志.错误("\(error)")

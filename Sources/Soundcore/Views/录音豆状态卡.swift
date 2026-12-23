@@ -34,20 +34,27 @@ struct 录音豆状态卡: View {
         let 状态 = 当前状态
         let 异常 = 是异常(状态)
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
-                界面图标.蓝牙.图像(12).foregroundStyle(状态颜色(状态))
-                Text("录音豆").font(.system(size: 12, weight: .semibold))
-                Spacer(minLength: 0)
-                if 状态 == .已连接 || 状态 == .未连接 {
-                    状态文字(状态 == .已连接 ? "已连接" : "未连接")
+            Button(action: 打开连接) {
+                HStack(spacing: 4) {
+                    界面图标.蓝牙.图像(12).foregroundStyle(状态颜色(状态))
+                    Text(设备.连接状态 == .已连上 ? 设备.当前设备显示名 : "录音豆")
+                        .font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        .frame(maxWidth: CGFloat(录音豆记录.备注中文字上限) * 12, alignment: .leading)
+                        .help(设备.连接状态 == .已连上 ? 设备.当前设备显示名 : "录音豆")
+                    Spacer(minLength: 0)
+                    Image(systemName: "slider.horizontal.3").font(.system(size: 12))
+                        .foregroundStyle(.secondary)
                 }
+                .frame(height: 18)
+                .contentShape(Rectangle())
             }
-            .frame(height: 18)
+            .buttonStyle(.plain)
+            .accessibilityLabel("管理录音豆")
 
             VStack(alignment: .leading, spacing: 3) {
                 switch 状态 {
                 case .未连接:
-                    操作("连接录音豆", 图标: .蓝牙, 执行: 打开连接)
+                    状态文字("未连接")
                 case .正在连接:
                     HStack {
                         状态文字(设备.在等上次的设备 ? "正在回连…" : "正在查找…")
@@ -148,16 +155,16 @@ struct 录音豆状态卡: View {
                     .frame(width: 13, height: 16)
                     .accessibilityHidden(true)
             }
-            Text(标题).font(.system(size: 10)).foregroundStyle(.secondary).fixedSize()
+            Text(标题).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize()
             Spacer(minLength: 0)
             if let 百分比 {
                 Text("\(百分比)%")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12))
                     .foregroundStyle(电量颜色(百分比))
                     .monospacedDigit()
                     .fixedSize()
             } else {
-                Text("—").font(.system(size: 11, weight: .semibold))
+                Text("—").font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("无电量读数")
             }

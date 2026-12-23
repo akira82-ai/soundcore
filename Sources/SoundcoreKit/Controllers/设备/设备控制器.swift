@@ -99,6 +99,19 @@ public final class 设备控制器 {
     public internal(set) var 发现的设备: [找到的设备] = []
     public private(set) var 连接阶段: 设备连接阶段?
     public internal(set) var 设备名 = "录音豆"
+    public internal(set) var 历史设备: [录音豆记录] = []
+    public internal(set) var 当前设备标识: String?
+    public internal(set) var 管理候选: [找到的设备] = []
+    public internal(set) var 正在管理扫描 = false
+    public internal(set) var 管理提示 = ""
+    public internal(set) var 正在切换设备: String?
+    public internal(set) var 管理连接错误: [String: String] = [:]
+    var 管理会话新连接: Set<String> = []
+    var 管理回连中 = false
+    public var 切换受限: Bool { 正在传输录音 || 恢复锁定 }
+    public var 当前设备显示名: String {
+        历史设备.first { $0.id == 当前设备标识 }?.显示名 ?? 设备名
+    }
     var 设备信息: DeviceInfo?
     public var 概况: 设备概况? { 设备信息.map(设备概况.init) }
     public internal(set) var 录音状态: 录音状态 = .没在录
@@ -129,6 +142,15 @@ public final class 设备控制器 {
     @ObservationIgnored let 录音库: any 录音库
     @ObservationIgnored let 台账文件: URL
     @ObservationIgnored var 台账: 设备台账
+    @ObservationIgnored var 当前台账文件: URL
+    @ObservationIgnored var 当前台账可保存 = true
+    @ObservationIgnored var 本批已加入数量 = 0
+    @ObservationIgnored var 本批发现设备 = false
+    @ObservationIgnored var 管理连接目标: UUID?
+    @ObservationIgnored var 管理偏好: UserDefaults?
+    @ObservationIgnored var 管理会话打开 = false
+    @ObservationIgnored var 管理扫描计时: Task<Void, Never>?
+    @ObservationIgnored var 切换计时: Task<Void, Never>?
     @ObservationIgnored let 日志: 日志入口
     @ObservationIgnored let 蓝牙日志: 日志入口
     @ObservationIgnored let 时钟: @Sendable () -> Date
@@ -218,11 +240,14 @@ public final class 设备控制器 {
         self.蓝牙 = 蓝牙
         self.录音库 = 录音库
         self.台账文件 = 台账文件
+        self.当前台账文件 = 台账文件
         self.台账 = try 设备台账(文件: 台账文件)
         self.日志 = 日志器.取名("设备控制器")
         self.蓝牙日志 = 日志器.取名("蓝牙")
         self.时钟 = 时钟
         self.等待 = 等待
+        self.管理偏好 = 同步偏好
+        try 载入历史设备()
         // 蓝牙传输的回调都在主线程上来，直接转回主 actor
         蓝牙.状态变了 = { [weak self] 状态 in MainActor.assumeIsolated { self?.连接变了(状态) } }
         蓝牙.找到了 = { [weak self] 设备们 in MainActor.assumeIsolated { self?.发现了(设备们) } }
@@ -243,9 +268,15 @@ public final class 设备控制器 {
     func 连接变了(_ 新: 蓝牙状态) {
         let 旧 = 连接状态
         guard 新 != 旧 else { return }
+        if 新 == .已连上, let 目标 = 管理连接目标, 蓝牙.当前设备?.id != 目标 {
+            结束管理切换("连接目标不匹配")
+            蓝牙.断开(忘记设备: false)
+            return
+        }
         连接状态 = 新
         日志.常规("连接状态：\(旧.描述) → \(新.描述)")
         if 旧 == .已连上 {
+            当前设备标识 = nil
             同步断开 = 自动连接允许 && (下载中 != nil || !下载队列.isEmpty)
             离开了就绪()
         }
@@ -253,6 +284,7 @@ public final class 设备控制器 {
         if 新 == .已连上 { 同步断开 = false }
         switch 新 {
         case .已连上:
+            管理回连中 = false
             在等上次的设备 = false
             停掉(&没连接计时)
             停掉(&等上次设备计时)
@@ -260,16 +292,26 @@ public final class 设备控制器 {
             if 连接阶段 == .正在回连 {
                 连接阶段 = .已回连(识别码: 蓝牙.上次设备识别码)
             }
+            记录已连接设备()
             通道就绪()
         case .正在连接:
+            if 正在切换设备 != nil { return }
             在等上次的设备 = 蓝牙.有记住的设备
             if case .蓝牙不可用 = 连接阶段, 在等上次的设备 { 连接阶段 = .正在回连 }
-            if 在等上次的设备 { 开始等上次的设备() }
+            if 在等上次的设备 {
+                if 管理会话打开 { 管理回连中 = true }
+                开始等上次的设备()
+            }
         case .没连接:
             在等上次的设备 = false
             停掉(&等上次设备计时)
             if 连接阶段 == .正在回连, 连接失败 {
                 连接阶段 = .回连失败
+            }
+            if 旧 == .正在连接, 正在切换设备 != nil { 结束管理切换("连接失败") }
+            if 管理回连中 {
+                管理回连中 = false
+                管理扫描()
             }
             稍后再连()
         case .正在扫描:
@@ -278,6 +320,9 @@ public final class 设备控制器 {
             停掉(&等上次设备计时)
             if 连接阶段 != nil { 开始扫描计时() }
         case .蓝牙没开, .没有蓝牙权限:
+            管理回连中 = false
+            if 正在切换设备 != nil { 结束管理切换(新.描述) }
+            if 正在管理扫描 { 结束管理扫描(新.描述) }
             在等上次的设备 = false
             停掉(&没连接计时)
             停掉(&等上次设备计时)
@@ -288,17 +333,18 @@ public final class 设备控制器 {
 
     func 发现了(_ 设备们: [找到的设备]) {
         发现的设备 = 设备们.filter(\.是录音豆)
+        if 正在管理扫描 { 更新管理候选(发现的设备) }
     }
 
     /// 没连上的 1.5 秒后，有记住的设备才尝试找回它。
     /// 隔一下是因为蓝牙刚就绪时，传输自己会先去找上次的设备，等它一步，别各找各的。
     func 稍后再连() {
         停掉(&没连接计时)
-        guard 自动连接允许, 连接阶段 == nil, 蓝牙.有记住的设备 else { return }
+        guard 自动连接允许, !管理会话打开, 连接阶段 == nil, 蓝牙.有记住的设备 else { return }
         没连接计时 = Task { [weak self] in
             await self?.等待(1.5)
             guard let self, !Task.isCancelled, self.连接状态 == .没连接,
-                  self.自动连接允许, self.连接阶段 == nil else { return }
+                  self.自动连接允许, !self.管理会话打开, self.连接阶段 == nil else { return }
             self.日志.常规("没连上，找回上次的设备")
             self.蓝牙.回连()
         }
@@ -310,7 +356,9 @@ public final class 设备控制器 {
         等上次设备计时 = Task { [weak self] in
             await self?.等待(30)
             guard let self, !Task.isCancelled, self.连接状态 == .正在连接, self.在等上次的设备 else { return }
-            if self.连接阶段 == .正在回连 {
+            if self.管理回连中 {
+                self.管理扫描()
+            } else if self.连接阶段 == .正在回连 {
                 self.日志.常规("等上次的设备 30 秒没出现，转普通扫描")
                 self.查找附近设备()
             }
@@ -456,6 +504,8 @@ public final class 设备控制器 {
         停掉(&没连接计时)
         停掉(&等上次设备计时)
         停掉(&扫描计时)
+        停掉(&管理扫描计时)
+        停掉(&切换计时)
         清掉等着的回包()
     }
 

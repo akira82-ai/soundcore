@@ -37,6 +37,7 @@ public struct 找到的设备: Identifiable, Equatable, Sendable {
     public let MAC: String?
     public let 已绑定: Bool
     public let 是录音豆: Bool
+    public let 来自系统已连接列表: Bool
     public var 识别码: String { Self.识别码(MAC: MAC, id: id.uuidString) ?? "" }
 
     static func 识别码(MAC: String?, id: String?) -> String? {
@@ -50,6 +51,7 @@ public struct 找到的设备: Identifiable, Equatable, Sendable {
         MAC = 设备.mac
         已绑定 = 设备.bound
         是录音豆 = 设备.isBean
+        来自系统已连接列表 = 设备.fromSystemConnection
     }
 }
 
@@ -61,6 +63,8 @@ public protocol 蓝牙传输: AnyObject {
     var 有记住的设备: Bool { get }
     var 上次设备识别码: String? { get }
     var 连上的名字: String? { get }
+    var 当前设备: 找到的设备? { get }
+    var 记住的设备: 找到的设备? { get }
 
     var 状态变了: (蓝牙状态) -> Void { get set }
     var 找到了: ([找到的设备]) -> Void { get set }
@@ -77,5 +81,12 @@ public protocol 蓝牙传输: AnyObject {
     func 回连()
     /// 忘记设备 为真时，连记住的那台一起忘掉。
     func 断开(忘记设备: Bool)
+    func 清除回连目标()
     func 发送(_ 帧: Data)
+}
+
+public extension 蓝牙传输 {
+    var 当前设备: 找到的设备? { nil }
+    var 记住的设备: 找到的设备? { nil }
+    func 清除回连目标() {}
 }

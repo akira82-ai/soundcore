@@ -9,6 +9,7 @@ struct FoundDevice: Identifiable, Equatable {
     var mac: String?
     var bound: Bool
     var isBean: Bool
+    var fromSystemConnection = false
 }
 
 /// 蓝牙这一层只管三件事：找到录音豆、连上它、收发完整的帧。
@@ -25,12 +26,23 @@ final class BLEClient: NSObject, @preconcurrency CBCentralManagerDelegate, @prec
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var found: [UUID: FoundDevice] = [:]
     private var active: CBPeripheral?
+    // 相同 peripheral 的回调没有请求编号，先收到取消的终态再重试。
+    private var cancelling: Set<UUID> = []
+    private var queuedConnection: UUID?
     private var writeChar: CBCharacteristic?
     private var notifyChar: CBCharacteristic?
     private var reassembler = Reassembler()
     private var wantsScan = false
     private var pendingServices = 0
     private var pendingMAC: String?
+    private let preferences: UserDefaults?
+    private let logNotifications: Bool
+
+    init(preferences: UserDefaults?, logNotifications: Bool) {
+        self.preferences = preferences
+        self.logNotifications = logNotifications
+        super.init()
+    }
 
     private static let lastDeviceKey = "lastDeviceID"
     private static let lastMACKey = "lastDeviceMAC"
@@ -44,19 +56,25 @@ final class BLEClient: NSObject, @preconcurrency CBCentralManagerDelegate, @prec
     }
 
     var connectedName: String? { active?.name }
+    var connectedDevice: FoundDevice? {
+        guard link == .ready, let active else { return nil }
+        return FoundDevice(id: active.identifier, name: active.name ?? found[active.identifier]?.name ?? "soundcore Work",
+                           rssi: 0, mac: rememberedMAC, bound: true, isBean: true)
+    }
 
     // MARK: 扫描
 
     func scan() {
         wantsScan = true
-        guard central?.state == .poweredOn, active == nil else { return }
+        guard central?.state == .poweredOn, active == nil || link == .ready else { return }
         found.removeAll(); onFound([])
         central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
-        link = .scanning
+        if active == nil { link = .scanning }
         // 系统已经连着的设备不会再广播，单独捞一遍
         for p in central.retrieveConnectedPeripherals(withServices: [CBUUID(string: "020CF5DA")]) {
             peripherals[p.identifier] = p
-            found[p.identifier] = FoundDevice(id: p.identifier, name: p.name ?? "soundcore Work", rssi: 0, mac: nil, bound: true, isBean: true)
+            found[p.identifier] = FoundDevice(id: p.identifier, name: p.name ?? "soundcore Work", rssi: 0,
+                                             mac: nil, bound: true, isBean: true, fromSystemConnection: true)
         }
         publishFound()
     }
@@ -79,6 +97,12 @@ final class BLEClient: NSObject, @preconcurrency CBCentralManagerDelegate, @prec
         peripherals[id] = p
         if central.isScanning { central.stopScan() }
         wantsScan = false; awaiting = false
+        if cancelling.contains(id) {
+            queuedConnection = id
+            link = .connecting
+            return
+        }
+        queuedConnection = nil
         pendingMAC = found[id]?.mac
         active = p
         p.delegate = self
@@ -107,8 +131,8 @@ final class BLEClient: NSObject, @preconcurrency CBCentralManagerDelegate, @prec
     /// 主动断开之后再把上次那台设备找回来。
     func reconnect() { if active == nil, central?.state == .poweredOn { _ = reconnectLast() } }
 
-    var rememberedMAC: String? { UserDefaults.standard.string(forKey: Self.lastMACKey) }
-    var rememberedID: String? { UserDefaults.standard.string(forKey: Self.lastDeviceKey) }
+    var rememberedMAC: String? { preferences?.string(forKey: Self.lastMACKey) }
+    var rememberedID: String? { preferences?.string(forKey: Self.lastDeviceKey) }
     var hasRememberedDevice: Bool { rememberedMAC != nil || rememberedID != nil }
 
     func isRemembered(id: UUID, mac: String?) -> Bool {
@@ -119,14 +143,32 @@ final class BLEClient: NSObject, @preconcurrency CBCentralManagerDelegate, @prec
     func disconnect(forget: Bool) {
         awaiting = false
         wantsScan = false
+        queuedConnection = nil
         if central?.isScanning == true { central.stopScan() }
         if forget {
-            UserDefaults.standard.removeObject(forKey: Self.lastDeviceKey)
-            UserDefaults.standard.removeObject(forKey: Self.lastMACKey)
+            forgetRememberedDevice()
         }
-        if let p = active { central.cancelPeripheralConnection(p) }
+        cancelActiveConnection()
         teardown()
         link = central?.state == .poweredOn ? .idle : .off
+    }
+
+    func forgetRememberedDevice() {
+        preferences?.removeObject(forKey: Self.lastDeviceKey)
+        preferences?.removeObject(forKey: Self.lastMACKey)
+    }
+
+    private func cancelActiveConnection() {
+        guard let active else { return }
+        cancelling.insert(active.identifier)
+        central.cancelPeripheralConnection(active)
+    }
+
+    private func finishCancellation(_ peripheral: CBPeripheral) -> Bool {
+        let id = peripheral.identifier
+        guard cancelling.remove(id) != nil else { return false }
+        if queuedConnection == id { connect(id) }
+        return true
     }
 
     private func teardown() {
@@ -156,6 +198,10 @@ final class BLEClient: NSObject, @preconcurrency CBCentralManagerDelegate, @prec
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         onLog("蓝牙状态 \(central.state.rawValue)")
+        if central.state != .poweredOn {
+            cancelling.removeAll()
+            queuedConnection = nil
+        }
         switch central.state {
         case .poweredOn:
             link = .idle
@@ -172,7 +218,7 @@ final class BLEClient: NSObject, @preconcurrency CBCentralManagerDelegate, @prec
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral,
                         advertisementData adv: [String: Any], rssi RSSI: NSNumber) {
-        guard (wantsScan || awaiting), active == nil else { return }
+        guard (wantsScan || awaiting), active == nil || link == .ready else { return }
         var uuids = (adv[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID] ?? [])
         uuids += adv[CBAdvertisementDataOverflowServiceUUIDsKey] as? [CBUUID] ?? []
         uuids += Array((adv[CBAdvertisementDataServiceDataKey] as? [CBUUID: Data] ?? [:]).keys)
@@ -210,18 +256,21 @@ final class BLEClient: NSObject, @preconcurrency CBCentralManagerDelegate, @prec
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        if finishCancellation(peripheral) { return }
         guard peripheral === active else { return }
         onLog("连接失败：\(error?.localizedDescription ?? "未知原因")")
         teardown(); link = .idle
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        guard peripheral.identifier == active?.identifier else { return }
+        if finishCancellation(peripheral) { return }
+        guard peripheral === active else { return }
+        let wasReady = link == .ready
         onLog("连接断开" + (error.map { "：\($0.localizedDescription)" } ?? ""))
         teardown()
         link = .idle
         // 意外断开（走远、放回充电盒）就挂一个不超时的回连，设备回来会自动连上
-        if error != nil { _ = reconnectLast() }
+        if wasReady, error != nil, !wantsScan { _ = reconnectLast() }
     }
 
     // MARK: CBPeripheralDelegate
@@ -253,20 +302,23 @@ final class BLEClient: NSObject, @preconcurrency CBCentralManagerDelegate, @prec
         guard peripheral === active, characteristic === notifyChar else { return }
         if let error { fail("无法订阅通知：\(error.localizedDescription)"); return }
         guard characteristic.isNotifying, link != .ready else { return }
-        UserDefaults.standard.set(peripheral.identifier.uuidString, forKey: Self.lastDeviceKey)
-        if let pendingMAC { UserDefaults.standard.set(pendingMAC, forKey: Self.lastMACKey) }
+        if peripheral.identifier.uuidString != rememberedID || pendingMAC != nil {
+            preferences?.set(pendingMAC, forKey: Self.lastMACKey)
+        }
+        preferences?.set(peripheral.identifier.uuidString, forKey: Self.lastDeviceKey)
         onLog("通道就绪")
         link = .ready
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
         guard peripheral === active, let data = characteristic.value, characteristic === notifyChar else { return }
+        if logNotifications { onLog("收到蓝牙通知 \(characteristic.uuid.uuidString) · \(data.count) 字节") }
         for packet in reassembler.feed(data) { onPacket(packet) }
     }
 
     private func fail(_ why: String) {
         onLog(why)
-        if let p = active { central.cancelPeripheralConnection(p) }
+        cancelActiveConnection()
         teardown(); link = .idle
     }
 }

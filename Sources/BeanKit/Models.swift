@@ -10,6 +10,7 @@ public struct DeviceInfo: Sendable, Equatable {
     public var caseCharging = false
     public var caseFirmware = ""
     public var caseBattery = 0
+    public private(set) var caseMACSuffix: String?
     public var recording = false
 
     public var usedKB: UInt32 { totalKB >= freeKB ? totalKB - freeKB : 0 }
@@ -34,10 +35,13 @@ public struct DeviceInfo: Sendable, Equatable {
         caseCharging = r.byte() == 1
         caseFirmware = r.ascii(5)
         caseBattery = Self.batteryPercent(r.byte())
-        guard r.remaining >= 11 else { return }
-        r.skip(6)                                      // 充电盒 MAC
+        guard r.remaining >= 6 else { return }
+        let caseMAC = (0..<6).map { _ in r.byte() }
+        if !caseMAC.allSatisfy({ $0 == 0 }) && !caseMAC.allSatisfy({ $0 == 0xFF }) {
+            caseMACSuffix = caseMAC.suffix(2).map { String(format: "%02X", $0) }.joined()
+        }
+        guard r.remaining >= 6 else { return }
         r.skip(4)                                      // 颜色、自动关机开关/档位、拾音指示灯
-        guard r.remaining >= 2 else { return }
         r.skip(1)                                      // 充电盒指示灯
         recording = r.byte() == 1
     }
