@@ -10,11 +10,14 @@ struct 设备页: View {
     /// 等着确认要删的那条。确认之前不发删除。
     @State private var 要删的编号: UInt32?
     @State private var 弹出删除确认 = false
+    @State private var 显示设备管理 = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                设备连接块(设备: 设备)
+                设备连接块(设备: 设备) {
+                    显示设备管理 = 设备.打开设备管理()
+                }
                 // 断开时控制器会把设备信息、清单清掉，连着才有得看
                 if 设备.连接状态 == .已连上 {
                     设备信息块(设备: 设备)
@@ -28,6 +31,21 @@ struct 设备页: View {
             }
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityHidden(显示设备管理)
+        .overlay {
+            if 显示设备管理 {
+                录音豆管理浮层(设备: 设备) {
+                    设备.关闭设备管理()
+                    显示设备管理 = false
+                }
+            }
+        }
+        .onDisappear {
+            if 显示设备管理 {
+                设备.关闭设备管理()
+                显示设备管理 = false
+            }
         }
         .alert("从录音豆上删除这条录音？", isPresented: $弹出删除确认) {
             Button("删除", role: .destructive) {

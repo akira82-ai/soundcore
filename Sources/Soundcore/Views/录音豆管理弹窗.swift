@@ -2,8 +2,27 @@ import AppKit
 import SoundcoreKit
 import SwiftUI
 
-struct 录音豆管理弹窗: View {
+struct 录音豆管理浮层: View {
     let 设备: 设备控制器
+    let 关闭: () -> Void
+
+    var body: some View {
+        GeometryReader { 几何 in
+            ZStack {
+                Color(red: 27/255, green: 43/255, blue: 69/255).opacity(64/255)
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
+                录音豆管理弹窗(设备: 设备, 列表高度: min(240, 几何.size.height * 0.45), 关闭: 关闭)
+                    .frame(maxWidth: 430)
+                    .padding(.horizontal, 16)
+            }
+        }
+    }
+}
+
+private struct 录音豆管理弹窗: View {
+    let 设备: 设备控制器
+    let 列表高度: CGFloat
     let 关闭: () -> Void
 
     @State private var 搜索 = ""
@@ -11,7 +30,11 @@ struct 录音豆管理弹窗: View {
     @State private var 确认移除: String?
     @FocusState private var 关闭已聚焦: Bool
 
-    private let 边线 = Color(nsColor: .separatorColor).opacity(0.55)
+    private let 边线 = Color(red: 224/255, green: 229/255, blue: 237/255)
+    private let 正文色 = Color(red: 32/255, green: 39/255, blue: 53/255)
+    private let 辅助色 = Color(red: 89/255, green: 103/255, blue: 122/255)
+    private let 蓝色 = Color(red: 24/255, green: 90/255, blue: 202/255)
+    @State private var 悬停名称: String?
     private var 新设备: [找到的设备] { 设备.新发现设备 }
     private var 候选列表: [找到的设备] {
         let 新标识 = Set(新设备.map(\.id))
@@ -31,32 +54,42 @@ struct 录音豆管理弹窗: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("管理录音豆").font(.system(size: 18, weight: .semibold))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("管理录音豆").font(.system(size: 18, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("关闭") { 关闭() }.focused($关闭已聚焦)
+                操作按钮("关闭", 宽度: 50, 高度: 38, 字号: 14, 操作: 关闭)
+                    .focused($关闭已聚焦)
             }
-            列表
-                .frame(height: 240)
-            HStack {
-                Text(底部提示).lineLimit(2).font(.system(size: 12)).foregroundStyle(.secondary)
-                    .frame(height: 32, alignment: .leading)
-                    .accessibilityHidden(底部提示.isEmpty)
-                Spacer(minLength: 8)
-                操作按钮("扫描新设备", 宽度: 96, 转圈: 设备.正在管理扫描) {
-                    确认移除 = nil
-                    设备.管理扫描()
-                }
-                .disabled(设备.正在管理扫描 || 设备.正在切换设备 != nil)
+            .padding(.bottom, 12)
+
+            列表.frame(height: 列表高度)
+
+            Text(底部提示)
+                .font(.system(size: 12))
+                .foregroundStyle(辅助色)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 18)
+                .help(底部提示)
+                .accessibilityHidden(底部提示.isEmpty)
+                .padding(.top, 6)
+
+            操作按钮("扫描新设备", 宽度: 92, 高度: 38, 字号: 14, 转圈: 设备.正在管理扫描) {
+                确认移除 = nil
+                设备.管理扫描()
             }
+            .disabled(设备.正在管理扫描 || 设备.正在切换设备 != nil)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.top, 12)
         }
-        .padding(22)
-        .frame(width: 430)
-        .background(.background, in: RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(边线).allowsHitTesting(false) }
-        .shadow(color: .black.opacity(0.16), radius: 24, y: 8)
+        .padding(23)
+        .foregroundStyle(正文色)
+        .background(.white, in: RoundedRectangle(cornerRadius: 12, style: .circular))
+        .overlay { RoundedRectangle(cornerRadius: 12, style: .circular).strokeBorder(边线).allowsHitTesting(false) }
+        .shadow(color: Color(red: 37/255, green: 61/255, blue: 100/255).opacity(53/255), radius: 12, y: 8)
+        .environment(\.colorScheme, .light)
         .onAppear { 关闭已聚焦 = true }
         .onExitCommand {
             if 修改设备 != nil { 修改设备 = nil }
@@ -81,13 +114,19 @@ struct 录音豆管理弹窗: View {
     private var 列表: some View {
         VStack(spacing: 8) {
             if 新设备.count > 6 {
-                TextField("按名称或识别码搜索新设备", text: $搜索)
+                TextField("按名称或识别码搜索新设备", text: $搜索,
+                          prompt: Text("按名称或识别码搜索新设备").foregroundStyle(辅助色))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14))
+                    .padding(.horizontal, 8)
+                    .frame(height: 32)
+                    .overlay { RoundedRectangle(cornerRadius: 6, style: .circular).strokeBorder(边线).allowsHitTesting(false) }
                     .onChange(of: 搜索) { _, _ in 确认移除 = nil }
             }
             ScrollView {
                 LazyVStack(spacing: 8) {
                     if 新设备.isEmpty, 设备.历史设备.isEmpty {
-                        Text("还没有连接过的录音豆。").foregroundStyle(.secondary)
+                        Text("还没有连接过的录音豆。").font(.system(size: 14)).foregroundStyle(辅助色)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     ForEach(筛选结果, id: \.id) { 候选 in
@@ -108,7 +147,7 @@ struct 录音豆管理弹窗: View {
         let 等待确认 = 确认移除 == 历史.id
         let 错误 = 设备.管理连接错误[历史.id]
         return 行(底色: 当前 ? Color(red: 239/255, green: 246/255, blue: 1) : .clear) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 if 修改设备 == 历史.id {
                     录音豆备注输入框(初值: 历史.备注, 占位: 历史.名称, 标签: "设备备注 \(识别码)") { 备注 in
                         设备.保存备注(备注, 设备: 历史.id)
@@ -116,46 +155,55 @@ struct 录音豆管理弹窗: View {
                     } 取消: {
                         修改设备 = nil
                     }
-                    .frame(height: 20)
-                    .overlay(alignment: .bottom) { Rectangle().fill(边线).frame(height: 1) }
+                    .frame(height: 22)
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(Color(red: 184/255, green: 200/255, blue: 223/255)).frame(height: 1)
+                    }
                 } else {
                     Button {
                         确认移除 = nil
                         修改设备 = 历史.id
                     } label: {
-                        Text(历史.显示名).lineLimit(1)
+                        Text(历史.显示名)
+                            .lineLimit(1)
+                            .underline(悬停名称 == 历史.id)
+                            .foregroundStyle(悬停名称 == 历史.id ? 蓝色 : 正文色)
                     }
                     .buttonStyle(.plain)
-                    .frame(height: 20)
+                    .frame(height: 22)
+                    .onHover { 悬停名称 = $0 ? 历史.id : nil }
                     .help("编辑设备备注")
                 }
                 行状态(识别码, 状态: 切换中 ? "正在连接" : 错误 ?? (当前 ? "已连接" : 附近 ? "附近可连接" : "离线"),
                      失败: 错误 != nil)
             }
-            .font(.system(size: 13, weight: .semibold))
-            Spacer(minLength: 4)
-            if (!当前 && 附近) || 切换中 {
-                连接按钮(识别码, 切换中: 切换中, 重试: 错误 != nil) {
-                    设备.切换设备(历史)
+            .font(.system(size: 14, weight: .semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 4) {
+                if (!当前 && 附近) || 切换中 {
+                    连接按钮(识别码, 切换中: 切换中, 重试: 错误 != nil) {
+                        设备.切换设备(历史)
+                    }
+                }
+                操作按钮("移除", 确认: 等待确认) {
+                    // 移除键只经按钮触发，按住回车不会把确认状态当成下一次操作。
+                    if let 事件 = NSApp.currentEvent, 事件.type == .keyDown, 事件.isARepeat { return }
+                    if 等待确认 {
+                        确认移除 = nil
+                        if 修改设备 == 历史.id { 修改设备 = nil }
+                        设备.移除设备(历史)
+                    } else {
+                        确认移除 = 历史.id
+                    }
+                }
+                .disabled(设备.正在切换设备 != nil || (当前 && 设备.切换受限))
+                .accessibilityLabel(等待确认 ? "确认移除 \(识别码)\(当前 ? "，当前设备将断开" : "")" : "移除 \(识别码)")
+                .help(等待确认 && 当前 ? "确认移除，当前设备将断开" : 等待确认 ? "确认移除" : "移除")
+                .background {
+                    if 等待确认 { 确认取消监听 { 确认移除 = nil } }
                 }
             }
-            操作按钮("移除", 确认: 等待确认) {
-                // 移除键只经按钮触发，按住回车不会把确认状态当成下一次操作。
-                if let 事件 = NSApp.currentEvent, 事件.type == .keyDown, 事件.isARepeat { return }
-                if 等待确认 {
-                    确认移除 = nil
-                    if 修改设备 == 历史.id { 修改设备 = nil }
-                    设备.移除设备(历史)
-                } else {
-                    确认移除 = 历史.id
-                }
-            }
-            .disabled(设备.正在切换设备 != nil || (当前 && 设备.切换受限))
-            .accessibilityLabel(等待确认 ? "确认移除 \(识别码)\(当前 ? "，当前设备将断开" : "")" : "移除 \(识别码)")
-            .help(等待确认 && 当前 ? "确认移除，当前设备将断开" : 等待确认 ? "确认移除" : "移除")
-            .background {
-                if 等待确认 { 确认取消监听 { 确认移除 = nil } }
-            }
+            .fixedSize(horizontal: true, vertical: false)
         }
     }
 
@@ -164,21 +212,22 @@ struct 录音豆管理弹窗: View {
         let 切换中 = 设备.正在切换设备 == 候选.管理标识
         let 错误 = 设备.管理连接错误[候选.管理标识]
         return 行(底色: Color(red: 247/255, green: 249/255, blue: 243/255)) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(候选.名字).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(候选.名字).font(.system(size: 14, weight: .semibold)).lineLimit(1).frame(height: 22)
                 行状态(识别码, 状态: 切换中 ? "正在连接" : 错误 ?? "新设备", 失败: 错误 != nil)
             }
-            Spacer(minLength: 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
             连接按钮(识别码, 切换中: 切换中, 重试: 错误 != nil) { 设备.连接新设备(候选) }
+                .fixedSize()
         }
     }
 
     private func 行状态(_ 识别码: String, 状态: String, 失败: Bool) -> some View {
         Text("\(识别码) · \(状态)")
-            .font(.caption)
-            .foregroundStyle(失败 ? Color.red : Color.secondary)
-            .lineLimit(1)
-            .truncationMode(.middle)
+            .font(.system(size: 12))
+            .foregroundStyle(失败 ? Color(red: 161/255, green: 39/255, blue: 34/255) : 辅助色)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: 18, alignment: .leading)
             .help("\(识别码) · \(状态)")
     }
 
@@ -192,45 +241,104 @@ struct 录音豆管理弹窗: View {
     }
 
     private func 行<内容: View>(底色: Color, @ViewBuilder 内容: () -> 内容) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 10) {
             if let 图片 = Bundle.录音匣资源.url(forResource: "录音豆本体", withExtension: "png"),
                let 图 = NSImage(contentsOf: 图片) {
                 Image(nsImage: 图).resizable().scaledToFit().frame(width: 32, height: 32)
                     .accessibilityHidden(true)
-                    .padding(.trailing, 6)
             }
             内容()
         }
-        .padding(.horizontal, 10)
-        .frame(height: 54)
-        .background(底色, in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 11)
+        .padding(.vertical, 5)
+        .frame(minHeight: 54)
+        .background(底色, in: RoundedRectangle(cornerRadius: 8, style: .circular))
         .background {
             Rectangle().fill(.clear).contentShape(Rectangle())
                 .onTapGesture { 确认移除 = nil }
                 .accessibilityHidden(true)
         }
-        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(边线).allowsHitTesting(false) }
+        .overlay { RoundedRectangle(cornerRadius: 8, style: .circular).strokeBorder(边线).allowsHitTesting(false) }
     }
 
-    private func 操作按钮(_ 标题: String, 宽度: CGFloat = 40, 转圈: Bool = false,
-                        确认: Bool = false, 操作: @escaping () -> Void) -> some View {
+    private func 操作按钮(_ 标题: String, 宽度: CGFloat = 40, 高度: CGFloat = 28, 字号: CGFloat = 12,
+                        转圈: Bool = false, 确认: Bool = false, 操作: @escaping () -> Void) -> some View {
         Button(action: 操作) {
             Group {
-                if 转圈 { ProgressView().controlSize(.small).accessibilityHidden(true) }
-                else if 确认 { Image(systemName: "checkmark").foregroundStyle(.red) }
-                else { Text(标题).font(.system(size: 12)) }
+                if 转圈 {
+                    录音豆转圈(蓝色: 蓝色).accessibilityHidden(true)
+                } else if 确认 {
+                    Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold))
+                } else {
+                    Text(标题).font(.system(size: 字号))
+                }
             }
-            .frame(width: 宽度, height: 28)
-            .background(确认 ? Color(red: 252/255, green: 232/255, blue: 230/255) : .clear,
-                        in: RoundedRectangle(cornerRadius: 5))
-            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(边线).allowsHitTesting(false) }
-            .contentShape(Rectangle())
+            .frame(width: 宽度, height: 高度)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(录音豆操作样式(边线: 边线, 正文色: 正文色, 确认: 确认))
         .accessibilityLabel(转圈 ? "正在\(标题)" : 标题)
     }
 }
 
+private struct 录音豆操作样式: ButtonStyle {
+    let 边线: Color
+    let 正文色: Color
+    let 确认: Bool
+
+    @Environment(\.isEnabled) private var 可操作
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(确认 ? Color(red: 161/255, green: 39/255, blue: 34/255) : 正文色)
+            .background {
+                按钮底(边线: 边线, 确认: 确认, 可操作: 可操作, 按下: configuration.isPressed)
+            }
+            .contentShape(Rectangle())
+    }
+
+    private struct 按钮底: View {
+        let 边线: Color
+        let 确认: Bool
+        let 可操作: Bool
+        let 按下: Bool
+
+        @State private var 悬停 = false
+
+        private var 底色: Color {
+            let 高亮 = 可操作 && (悬停 || 按下)
+            if 确认 {
+                return 高亮 ? Color(red: 250/255, green: 215/255, blue: 211/255)
+                    : Color(red: 252/255, green: 232/255, blue: 230/255)
+            }
+            return 高亮 ? Color(red: 244/255, green: 247/255, blue: 252/255) : .white
+        }
+
+        var body: some View {
+            let 形状 = RoundedRectangle(cornerRadius: 7, style: .circular)
+            形状.fill(底色)
+                .overlay { 形状.strokeBorder(确认 ? Color(red: 240/255, green: 200/255, blue: 197/255) : 边线) }
+                .onHover { 悬停 = $0 }
+        }
+    }
+}
+
+private struct 录音豆转圈: View {
+    let 蓝色: Color
+    @Environment(\.accessibilityReduceMotion) private var 减少动态效果
+
+    var body: some View {
+        TimelineView(.animation(paused: 减少动态效果)) { 时刻 in
+            Circle().strokeBorder(Color(red: 216/255, green: 229/255, blue: 252/255), lineWidth: 2)
+                .overlay {
+                    Circle().inset(by: 1).trim(from: 0, to: 0.25)
+                        .stroke(蓝色, lineWidth: 2)
+                        .rotationEffect(.degrees(减少动态效果 ? -135 : 时刻.date.timeIntervalSinceReferenceDate
+                            .truncatingRemainder(dividingBy: 0.8) * 450 - 135))
+                }
+        }
+        .frame(width: 12, height: 12)
+    }
+}
 
 private struct 录音豆备注输入框: NSViewRepresentable {
     let 初值: String
@@ -245,7 +353,7 @@ private struct 录音豆备注输入框: NSViewRepresentable {
         let 输入框 = NSTextField(string: 初值)
         输入框.placeholderString = 占位
         输入框.setAccessibilityLabel(标签)
-        输入框.font = .systemFont(ofSize: 13, weight: .semibold)
+        输入框.font = .systemFont(ofSize: 14, weight: .semibold)
         输入框.isBordered = false
         输入框.drawsBackground = false
         输入框.focusRingType = .none

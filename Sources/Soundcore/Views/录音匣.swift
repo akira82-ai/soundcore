@@ -239,14 +239,9 @@ struct 录音匣: View {
             }
             .overlay {
                 if 显示设备连接 {
-                    ZStack {
-                        Color(red: 32 / 255, green: 48 / 255, blue: 70 / 255).opacity(0.31)
-                            .ignoresSafeArea()
-                            .accessibilityHidden(true)
-                        录音豆管理弹窗(设备: 设备) {
-                            设备.关闭设备管理()
-                            显示设备连接 = false
-                        }
+                    录音豆管理浮层(设备: 设备) {
+                        设备.关闭设备管理()
+                        显示设备连接 = false
                     }
                 }
             }
