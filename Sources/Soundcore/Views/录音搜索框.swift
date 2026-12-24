@@ -7,11 +7,14 @@ struct 录音搜索框: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSTextField {
         let 输入框 = NSTextField()
-        输入框.placeholderString = "搜索录音和文字稿，按回车提交"
-        输入框.setAccessibilityLabel("搜索录音和文字稿，按回车提交")
+        let 提示 = "搜索录音和文字稿，按回车提交"
+        输入框.placeholderAttributedString = NSAttributedString(
+            string: 提示, attributes: [.foregroundColor: NSColor(工作台配色.次要文字)]
+        )
+        输入框.setAccessibilityLabel(提示)
         输入框.isBordered = false
         输入框.drawsBackground = false
-        输入框.focusRingType = .none
+        输入框.focusRingType = .default
         输入框.delegate = context.coordinator
         输入框.lineBreakMode = .byTruncatingTail
         输入框.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

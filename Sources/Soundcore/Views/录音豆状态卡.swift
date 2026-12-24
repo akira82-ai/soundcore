@@ -106,9 +106,9 @@ struct 录音豆状态卡: View {
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity)
         .frame(height: 88, alignment: .topLeading)
-        .background(异常 ? 异常样式.底色 : .white, in: RoundedRectangle(cornerRadius: 10))
+        .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 10))
         .overlay {
-            RoundedRectangle(cornerRadius: 10).strokeBorder(异常 ? 异常样式.边线 : Color(red: 0.86, green: 0.9, blue: 0.94))
+            RoundedRectangle(cornerRadius: 10).strokeBorder(异常 ? 工作台配色.错误.opacity(0.6) : 工作台配色.边线)
                 .allowsHitTesting(false)
         }
     }
@@ -122,16 +122,16 @@ struct 录音豆状态卡: View {
 
     private func 状态颜色(_ 状态: 状态) -> Color {
         switch 状态 {
-        case .已连接: .green
-        case .正在连接, .正在同步: .blue
-        case .连接失败, .同步失败, .同步断开, .蓝牙异常: 异常样式.文字
+        case .已连接: 工作台配色.强调
+        case .正在连接, .正在同步: 工作台配色.强调
+        case .连接失败, .同步失败, .同步断开, .蓝牙异常: 工作台配色.错误
         case .未连接: .gray
         }
     }
 
     private func 状态文字(_ 标题: String, 失败: Bool = false) -> some View {
         Text(标题).font(.system(size: 12))
-            .foregroundStyle(失败 ? 异常样式.文字 : .secondary)
+            .foregroundStyle(失败 ? 工作台配色.错误 : 工作台配色.次要文字)
     }
 
     private func 操作(_ 标题: String, 图标: 界面图标, 执行: @escaping () -> Void) -> some View {
@@ -141,10 +141,10 @@ struct 录音豆状态卡: View {
                 Text(标题).font(.system(size: 12)).fixedSize()
             }
             .frame(maxWidth: .infinity, minHeight: 24)
-            .background(是异常(当前状态) ? .white : Color(red: 0.95, green: 0.97, blue: 1), in: RoundedRectangle(cornerRadius: 5))
+            .background(工作台配色.选中, in: RoundedRectangle(cornerRadius: 5))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(是异常(当前状态) ? AnyShapeStyle(异常样式.文字) : AnyShapeStyle(.tint))
+        .foregroundStyle(是异常(当前状态) ? 工作台配色.错误 : 工作台配色.强调)
     }
 
     private func 电量(_ 标题: String, 图片: String, 百分比: Int?) -> some View {
@@ -174,8 +174,8 @@ struct 录音豆状态卡: View {
 
     private func 电量颜色(_ 百分比: Int) -> Color {
         switch 百分比 {
-        case ...10: Color(red: 180.0 / 255, green: 35.0 / 255, blue: 24.0 / 255)
-        case 11...30: Color(red: 154.0 / 255, green: 75.0 / 255, blue: 8.0 / 255)
+        case ...10: 工作台配色.错误
+        case 11...30: .orange
         default: .primary
         }
     }

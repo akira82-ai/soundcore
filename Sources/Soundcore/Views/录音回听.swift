@@ -95,8 +95,8 @@ struct 录音回听: View {
             }
             .disabled(!回听.已就绪)
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color(red: 240 / 255, green: 245 / 255, blue: 252 / 255)))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(red: 225 / 255, green: 233 / 255, blue: 246 / 255)))
+            .background(RoundedRectangle(cornerRadius: 10).fill(工作台配色.控件))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(工作台配色.边线))
             .padding(.top, 7)
 
             if let 错误 = 回听.错误 {
@@ -158,7 +158,7 @@ struct 录音回听: View {
         .onAppear {
             回听.打开(文件)
             if let 初始整理页 { 当前页签 = 初始整理页 == .摘要 ? .摘要 : .待办 }
-            else if 转录.文字稿列表[编号]?.有文字 == true { 当前页签 = .摘要 }
+            else if 整理.结果列表[编号]?.摘要 != nil { 当前页签 = .摘要 }
             定位命中()
         }
         .onChange(of: 备份.恢复锁定) { _, 锁定 in
@@ -850,7 +850,7 @@ struct 录音回听: View {
         }
     }
 
-    private var 状态错误色: Color { Color(red: 150 / 255, green: 47 / 255, blue: 35 / 255) }
+    private var 状态错误色: Color { 工作台配色.错误 }
 
     private func 处理进度(_ 进度: Double? = nil) -> some View {
         ProgressView(value: 进度)
@@ -884,8 +884,8 @@ struct 录音回听: View {
         .padding(.vertical, 4)
         .padding(.leading, 9)
         .padding(.trailing, 6)
-        .background(Color(red: 241 / 255, green: 245 / 255, blue: 251 / 255), in: 背景)
-        .overlay { 背景.strokeBorder(Color(red: 228 / 255, green: 234 / 255, blue: 243 / 255)) }
+        .background(工作台配色.控件, in: 背景)
+        .overlay { 背景.strokeBorder(工作台配色.边线) }
     }
 
     private struct 状态栏按钮样式: ButtonStyle {
@@ -896,11 +896,11 @@ struct 录音回听: View {
             let 边框 = RoundedRectangle(cornerRadius: 6)
             configuration.label
                 .font(.system(size: 13))
-                .foregroundStyle(主操作 ? Color.white : Color(red: 32 / 255, green: 39 / 255, blue: 53 / 255))
+                .foregroundStyle(主操作 ? 工作台配色.强调前景 : 工作台配色.正文)
                 .padding(.horizontal, 8)
                 .frame(minHeight: 28)
-                .background((主操作 ? Color.accentColor : Color.white).opacity(configuration.isPressed ? 0.6 : 1), in: 边框)
-                .overlay { 边框.strokeBorder(Color(red: 224 / 255, green: 229 / 255, blue: 237 / 255)) }
+                .background((主操作 ? 工作台配色.强调 : 工作台配色.导航).opacity(configuration.isPressed ? 0.6 : 1), in: 边框)
+                .overlay { 边框.strokeBorder(工作台配色.边线) }
                 .opacity(可用 ? 1 : 0.5)
         }
     }
@@ -953,7 +953,7 @@ struct 录音回听: View {
                 let 进度宽 = 轨道宽 * ((拖动预览 ?? 回听.位置) / 有效范围.upperBound)
 
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color(red: 203 / 255, green: 215 / 255, blue: 232 / 255))
+                    Capsule().fill(工作台配色.边线)
                         .frame(width: 轨道宽, height: 5)
                         .offset(x: 末端留白)
                     Capsule().fill(.tint)

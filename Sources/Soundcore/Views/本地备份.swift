@@ -40,7 +40,7 @@ struct 本地备份按钮: View {
             .foregroundStyle(颜色)
             .padding(.horizontal, 8)
             .frame(height: 32)
-            .background(悬停 || 展开 ? Color(red: 0.92, green: 0.95, blue: 0.98) : .clear,
+            .background(悬停 || 展开 ? 工作台配色.选中 : .clear,
                         in: RoundedRectangle(cornerRadius: 7))
             .contentShape(Rectangle())
         }
@@ -79,10 +79,9 @@ struct 本地备份按钮: View {
 
     private var 颜色: Color {
         switch 备份.当前状态 {
-        case .空闲: 备份配色.次要文字
-        case .进行中: 备份配色.蓝色
-        case .成功: Color(red: 0.14, green: 0.43, blue: 0.31)
-        case .失败: Color(red: 0.64, green: 0.18, blue: 0.22)
+        case .空闲: 工作台配色.次要文字
+        case .进行中, .成功: 工作台配色.强调
+        case .失败: 工作台配色.错误
         }
     }
 }
