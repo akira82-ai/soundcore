@@ -36,14 +36,8 @@ public final class 录音匣控制器 {
         包含: (本机录音库.条目) -> Bool = { _ in true },
         补充匹配: (本机录音库.条目) -> Bool = { _ in false }
     ) -> [(日期: 日期组, 录音: [本机录音库.条目])] {
-        let 关键词 = 搜索.trimmingCharacters(in: .whitespacesAndNewlines)
-        let 条目 = (已删除 ? 录音库.回收站 : 录音库.列表).filter {
-            包含($0) && (!仅加星 || $0.已加星 == true) &&
-                (关键词.isEmpty || $0.标题.localizedStandardContains(关键词) || 补充匹配($0))
-        }.sorted {
-            if $0.录制时间 == $1.录制时间 { return $0.编号 > $1.编号 }
-            return ($0.录制时间 ?? .distantPast) > ($1.录制时间 ?? .distantPast)
-        }
+        let 条目 = 匹配录音(搜索: 搜索, 仅加星: 仅加星, 已删除: 已删除, 包含: 包含, 补充匹配: 补充匹配)
+            .sorted(by: Self.时间较新)
         var 日历 = Calendar(identifier: .gregorian)
         日历.timeZone = 时区
         日历.firstWeekday = 2
@@ -62,6 +56,33 @@ public final class 录音匣控制器 {
         return 日期组.allCases.compactMap { 日期 in
             分组[日期].map { (日期, $0) }
         }
+    }
+
+    public func 按时长排序(
+        搜索: String, 仅加星: Bool, 包含: (本机录音库.条目) -> Bool = { _ in true },
+        补充匹配: (本机录音库.条目) -> Bool = { _ in false }
+    ) -> [本机录音库.条目] {
+        匹配录音(搜索: 搜索, 仅加星: 仅加星, 已删除: false, 包含: 包含, 补充匹配: 补充匹配)
+            .sorted {
+                if $0.时长 == $1.时长 { return Self.时间较新($0, $1) }
+                return $0.时长 > $1.时长
+            }
+    }
+
+    private func 匹配录音(
+        搜索: String, 仅加星: Bool, 已删除: Bool, 包含: (本机录音库.条目) -> Bool,
+        补充匹配: (本机录音库.条目) -> Bool
+    ) -> [本机录音库.条目] {
+        let 关键词 = 搜索.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (已删除 ? 录音库.回收站 : 录音库.列表).filter {
+            包含($0) && (!仅加星 || $0.已加星 == true) &&
+                (关键词.isEmpty || $0.标题.localizedStandardContains(关键词) || 补充匹配($0))
+        }
+    }
+
+    private nonisolated static func 时间较新(_ 左: 本机录音库.条目, _ 右: 本机录音库.条目) -> Bool {
+        if 左.录制时间 == 右.录制时间 { return 左.编号 > 右.编号 }
+        return (左.录制时间 ?? .distantPast) > (右.录制时间 ?? .distantPast)
     }
 
     public nonisolated static func 搜索文字稿(
