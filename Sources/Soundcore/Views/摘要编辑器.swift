@@ -104,6 +104,9 @@ private struct 文稿网页: NSViewRepresentable {
     }
 
     func updateNSView(_ 网页: WKWebView, context: Context) {
+        if let 摘要 = 网页 as? 摘要网页 {
+            摘要.允许交互 = context.environment.isEnabled
+        }
         context.coordinator.界面 = self
         context.coordinator.更新(网页)
     }
@@ -204,6 +207,20 @@ private struct 文稿网页: NSViewRepresentable {
 
 private final class 摘要网页: WKWebView {
     private var 纵向手势: Bool?
+    var 允许交互 = true {
+        didSet {
+            guard !允许交互, let 窗口 = window, let 焦点 = 窗口.firstResponder as? NSView,
+                  焦点.isDescendant(of: self) else { return }
+            窗口.makeFirstResponder(nil)
+        }
+    }
+
+    override var canBecomeKeyView: Bool { 允许交互 && super.canBecomeKeyView }
+    override var acceptsFirstResponder: Bool { 允许交互 && super.acceptsFirstResponder }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        允许交互 ? super.hitTest(point) : nil
+    }
 
     override func scrollWheel(with 事件: NSEvent) {
         let 分段手势 = !事件.phase.isEmpty || !事件.momentumPhase.isEmpty

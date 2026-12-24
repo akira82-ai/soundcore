@@ -246,6 +246,7 @@ private struct 录音标题输入框: NSViewRepresentable {
         let 协调 = context.coordinator
         let 退出编辑 = 协调.视图.退出编辑序号 != 退出编辑序号
         协调.视图 = self
+        输入框.isEnabled = context.environment.isEnabled
         let 编辑器 = 输入框.currentEditor() as? NSTextView
         if 退出编辑, let 编辑器 {
             // 等本轮视图更新结束，再结束 AppKit 的编辑会话。

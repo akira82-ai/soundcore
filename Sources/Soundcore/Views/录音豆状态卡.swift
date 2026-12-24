@@ -9,8 +9,14 @@ struct 录音豆状态卡: View {
         case 同步失败(UInt32)
     }
 
+    enum 入口: Hashable {
+        case 管理, 连接操作(String)
+    }
+
     let 设备: 设备控制器
-    let 打开连接: () -> Void
+    let 焦点: FocusState<入口?>.Binding
+    let 入口已消失: () -> Void
+    let 打开连接: (入口) -> Void
 
     private var 当前状态: 状态 {
         switch 设备.连接状态 {
@@ -34,7 +40,7 @@ struct 录音豆状态卡: View {
         let 状态 = 当前状态
         let 异常 = 是异常(状态)
         VStack(alignment: .leading, spacing: 3) {
-            Button(action: 打开连接) {
+            Button { 打开连接(.管理) } label: {
                 HStack(spacing: 4) {
                     界面图标.蓝牙.图像(12).foregroundStyle(状态颜色(状态))
                     Text(设备.连接状态 == .已连上 ? 设备.当前设备显示名 : "录音豆")
@@ -49,6 +55,8 @@ struct 录音豆状态卡: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .弹窗键盘按钮 { 打开连接(.管理) }
+            .focused(焦点, equals: .管理)
             .accessibilityLabel("管理录音豆")
 
             VStack(alignment: .leading, spacing: 3) {
@@ -62,7 +70,6 @@ struct 录音豆状态卡: View {
                         ProgressView().controlSize(.mini)
                             .accessibilityHidden(true)
                     }
-                    if 设备.在等上次的设备 { 操作("查看连接", 图标: .蓝牙, 执行: 打开连接) }
                 case .已连接:
                     电量("本体", 图片: "录音豆本体", 百分比: 设备.概况?.录音豆电量)
                     电量("充电仓", 图片: "录音豆充电仓", 百分比: 设备.概况?.充电盒电量)
@@ -88,16 +95,16 @@ struct 录音豆状态卡: View {
                     }
                 case .蓝牙异常(let 描述):
                     状态文字(描述, 失败: true)
-                    操作("连接录音豆", 图标: .蓝牙, 执行: 打开连接)
                 case .连接失败:
                     状态文字("连接失败", 失败: true)
-                    操作("重试连接", 图标: .重试, 执行: 打开连接)
                 case .同步失败(let 编号):
                     状态文字("同步失败", 失败: true)
                     操作("重试同步", 图标: .重试) { 设备.下载(编号) }
                 case .同步断开:
                     状态文字("连接已断开", 失败: true)
-                    操作("重新连接", 图标: .重试, 执行: 打开连接)
+                }
+                if let 名称 = 当前连接操作 {
+                    连接操作(名称, 图标: 状态 == .连接失败 || 状态 == .同步断开 ? .重试 : .蓝牙)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -111,6 +118,28 @@ struct 录音豆状态卡: View {
             RoundedRectangle(cornerRadius: 10).strokeBorder(异常 ? 工作台配色.错误.opacity(0.6) : 工作台配色.边线)
                 .allowsHitTesting(false)
         }
+        .onChange(of: 焦点.wrappedValue) { _, 值 in
+            if case .连接操作(let 名称) = 值, 名称 != 当前连接操作 {
+                入口已消失()
+            }
+        }
+    }
+
+    private var 当前连接操作: String? {
+        switch 当前状态 {
+        case .正在连接 where 设备.在等上次的设备: "查看连接"
+        case .蓝牙异常: "连接录音豆"
+        case .连接失败: "重试连接"
+        case .同步断开: "重新连接"
+        default: nil
+        }
+    }
+
+    private func 连接操作(_ 标题: String, 图标: 界面图标) -> some View {
+        let 入口 = 入口.连接操作(标题)
+        return 操作(标题, 图标: 图标) { 打开连接(入口) }
+            .弹窗键盘按钮 { 打开连接(入口) }
+            .focused(焦点, equals: 入口)
     }
 
     private func 是异常(_ 状态: 状态) -> Bool {

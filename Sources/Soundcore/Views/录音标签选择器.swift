@@ -62,6 +62,7 @@ struct 录音标签选择器: View {
                         .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(边线色).allowsHitTesting(false) }
                 }
                 .buttonStyle(.plain)
+                .弹窗键盘按钮(执行: 关闭)
                 .keyboardShortcut(.cancelAction)
                 .fixedSize()
             }
@@ -90,11 +91,7 @@ struct 录音标签选择器: View {
                     }
                     .onKeyPress(.downArrow) { 移动(1, 可选); return .handled }
                     .onKeyPress(.upArrow) { 移动(-1, 可选); return .handled }
-                Button {
-                    反馈 = nil
-                    错误 = nil
-                    显示建议.toggle()
-                } label: {
+                Button(action: 切换推荐) {
                     Text("✦ AI 推荐")
                         .padding(.horizontal, 9)
                         .frame(height: 34)
@@ -102,6 +99,7 @@ struct 录音标签选择器: View {
                         .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(边线色).allowsHitTesting(false) }
                 }
                 .buttonStyle(.plain)
+                .弹窗键盘按钮(执行: 切换推荐)
                 .fixedSize()
                 .foregroundStyle(蓝色)
             }
@@ -154,6 +152,7 @@ struct 录音标签选择器: View {
                                         }
                                 }
                                 .buttonStyle(.plain)
+                                .弹窗键盘按钮 { 切换(名称, 清空搜索: true) }
                                 .foregroundStyle(蓝色)
                             }
                         }
@@ -217,6 +216,7 @@ struct 录音标签选择器: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .弹窗键盘按钮 { 切换(名称, 清空搜索: 已添加 == nil) }
         .background(高亮 == 名称 || 悬停 == 名称
                     ? Color(red: 238 / 255, green: 245 / 255, blue: 1) : .clear, in: RoundedRectangle(cornerRadius: 7))
         .onHover { 正在悬停 in
@@ -224,6 +224,12 @@ struct 录音标签选择器: View {
             else if 悬停 == 名称 { 悬停 = nil }
         }
         .accessibilityAddTraits(已添加 == true ? .isSelected : [])
+    }
+
+    private func 切换推荐() {
+        反馈 = nil
+        错误 = nil
+        显示建议.toggle()
     }
 
     private func 移动(_ 偏移: Int, _ 选项: [String]) {

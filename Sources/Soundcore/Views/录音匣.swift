@@ -49,12 +49,16 @@ struct 录音匣: View {
     let 转录: 转录控制器
     let 整理: 整理控制器
     let 备份: 备份控制器
-    @State private var 显示备份 = false
-    @State private var 显示恢复 = false
+    private enum 弹窗: Hashable {
+        case 标签选择(整理控制器.键), 全部标签, 设备(录音豆状态卡.入口), 备份, 恢复
+    }
+
+    @State private var 当前弹窗: 弹窗?
+    private var 编辑标签键: 整理控制器.键? {
+        if case .标签选择(let 键) = 当前弹窗 { return 键 }
+        return nil
+    }
     @State private var 当前范围: 范围 = .全部
-    @State private var 显示全部标签 = false
-    @State private var 显示设备连接 = false
-    @State private var 编辑标签键: 整理控制器.键?
     @State private var 当前标签: String?
     @State private var 标签筛选: 整理控制器.类型?
     @State private var 标签定位 = 0
@@ -75,6 +79,10 @@ struct 录音匣: View {
     }
 
     @FocusState private var 焦点: 列表焦点?
+    @FocusState private var 范围标题聚焦: Bool
+    @FocusState private var 全部标签聚焦: Bool
+    @FocusState private var 备份入口聚焦: Bool
+    @FocusState private var 设备入口聚焦: 录音豆状态卡.入口?
     @State private var 返回焦点: 列表焦点?
     @State private var 列表位置 = ScrollPosition()
     @State private var 返回偏移: CGFloat = 0
@@ -143,7 +151,7 @@ struct 录音匣: View {
         let 编辑标签条目 = 编辑标签键.flatMap { 键 in
             控制器.所有录音.first { $0.编号 == 键.编号 && $0.删除 == nil }
         }
-        let 显示标签弹窗 = 显示全部标签 || 编辑标签条目 != nil
+        let 工作台锁定 = 当前弹窗 != nil || 备份.恢复锁定
 
         GeometryReader { 几何 in
             let 左栏宽度: CGFloat = 几何.size.width <= 840 ? 154 : 210
@@ -273,85 +281,22 @@ struct 录音匣: View {
                     }
                 }
             }
-            .disabled(显示标签弹窗 || 显示设备连接 || 显示恢复 || 备份.恢复锁定)
-            .accessibilityHidden(显示标签弹窗 || 显示设备连接 || 显示恢复 || 备份.恢复锁定)
-            .overlay {
-                if 显示标签弹窗 {
-                    ZStack {
-                        Color(red: 29 / 255, green: 53 / 255, blue: 86 / 255).opacity(0.17)
-                            .ignoresSafeArea()
-                            .onTapGesture { }
-                            .accessibilityHidden(true)
-                        if let 键 = 编辑标签键, let 条目 = 编辑标签条目 {
-                            录音标签选择器(整理: 整理, 键: 键, 录音名: 条目.标题,
-                                        可用尺寸: 几何.size, 关闭: { 显示标签选择器(nil) })
-                                .environment(\.colorScheme, .light)
-                                .tint(备份配色.蓝色)
-                                .transition(.opacity.combined(with: .offset(y: 5)))
-                        } else if 显示全部标签 {
-                            全部录音标签(整理: 整理, 标签: 标签目录, 计数: 标签计数,
-                                 列表高度: min(288, max(36, 几何.size.height - 176)),
-                                 关闭: { 显示全部标签 = false },
-                                 查看: { 名称 in 显示全部标签 = false; 打开标签(名称) },
-                                 删除完成: { 名称 in
-                                if let 当前标签, 名称.contains(当前标签) {
-                                    self.当前标签 = nil
-                                    当前范围 = .全部
-                                    重置范围搜索()
-                                }
-                            })
-                            .environment(\.colorScheme, .light)
-                            .tint(备份配色.蓝色)
-                        }
-                    }
-                }
-            }
+            .foregroundStyle(正文色)
+            .background(工作台配色.主区)
+            .blur(radius: 当前弹窗 == nil ? 0 : 3)
+            .disabled(工作台锁定)
+            .allowsHitTesting(!工作台锁定)
+            .accessibilityHidden(工作台锁定)
             .overlayPreferenceValue(备份按钮位置.self) { 位置 in
-                if 显示备份, let 位置 {
-                    GeometryReader { 面板 in
-                        let 按钮 = 面板[位置]
-                        let 顶部 = 按钮.maxY + 8
-                        ZStack(alignment: .topTrailing) {
-                            Rectangle()
-                                .fill(.clear)
-                                .contentShape(Rectangle())
-                                .onTapGesture { 显示备份 = false }
-                                .accessibilityHidden(true)
-                            本地备份面板(备份: 备份, 关闭: { 显示备份 = false }, 打开恢复: {
-                                显示备份 = false
-                                显示恢复 = true
-                            })
-                                .environment(\.colorScheme, .light)
-                                .tint(备份配色.蓝色)
-                                .padding(.top, 顶部)
-                                .padding(.trailing, 面板.size.width - 按钮.maxX)
-                        }
+                if let 当前弹窗 {
+                    录音匣弹窗层(
+                        备份锚点: 当前弹窗 == .备份 ? 位置 : nil,
+                        点击背景: 当前弹窗 == .备份 ? { self.当前弹窗 = nil } : nil
+                    ) { 可用高度 in
+                        弹窗内容(当前弹窗, 标签条目: 编辑标签条目, 标签目录: 标签目录, 标签计数: 标签计数,
+                              宽度: 几何.size.width, 高度: 可用高度)
                     }
-                }
-            }
-            .overlay {
-                if 显示设备连接 {
-                    录音豆管理浮层(设备: 设备) {
-                        设备.关闭设备管理()
-                        显示设备连接 = false
-                    }
-                    .environment(\.colorScheme, .light)
-                    .tint(备份配色.蓝色)
-                }
-            }
-            .overlay {
-                if 显示恢复 {
-                    ZStack {
-                        Color(red: 27 / 255, green: 43 / 255, blue: 69 / 255).opacity(0.25)
-                            .ignoresSafeArea()
-                            .onTapGesture { }
-                            .accessibilityHidden(true)
-                        恢复录音库弹窗(备份: 备份, 转录: 转录, 整理: 整理, 设备: 设备,
-                                 列表高度: min(304, max(76, 几何.size.height - 240)),
-                                 关闭: { 显示恢复 = false })
-                            .environment(\.colorScheme, .light)
-                            .tint(备份配色.蓝色)
-                    }
+                    .id(当前弹窗)
                 }
             }
         }
@@ -364,10 +309,13 @@ struct 录音匣: View {
             重置范围搜索()
         }
         .onDisappear {
-            if 显示设备连接 { 设备.关闭设备管理() }
+            if case .设备 = 当前弹窗 { 设备.关闭设备管理() }
         }
         .onChange(of: 编辑标签条目?.编号) { _, 编号 in
-            if 编号 == nil { 编辑标签键 = nil }
+            if 编号 == nil, case .标签选择 = 当前弹窗 { 当前弹窗 = nil }
+        }
+        .onChange(of: 当前弹窗) { 原弹窗, 新弹窗 in
+            if let 原弹窗, 新弹窗 == nil { 恢复弹窗入口焦点(原弹窗) }
         }
         .onChange(of: 当前可选) { _, 当前 in 勾选.formIntersection(当前) }
         .confirmationDialog("彻底删除 \(待彻底删除?.count ?? 0) 条录音？", isPresented: Binding(
@@ -384,16 +332,67 @@ struct 录音匣: View {
         }
         .onDisappear { 停止搜索() }
         .background(工作台配色.主区)
-        .foregroundStyle(正文色)
         .font(字体(14))
         .tint(强调色)
         .preferredColorScheme(.dark)
     }
 
-    private func 显示标签选择器(_ 键: 整理控制器.键?) {
-        withAnimation(减少动态效果 ? nil : .easeOut(duration: 0.14)) {
-            编辑标签键 = 键
+    @ViewBuilder
+    private func 弹窗内容(_ 类型: 弹窗, 标签条目: 本机录音库.条目?, 标签目录: [String],
+                      标签计数: [String: Int], 宽度: CGFloat, 高度: CGFloat) -> some View {
+        switch 类型 {
+        case .标签选择(let 键):
+            if let 标签条目 {
+                录音标签选择器(整理: 整理, 键: 键, 录音名: 标签条目.标题,
+                          可用尺寸: CGSize(width: 宽度, height: 高度), 关闭: { 当前弹窗 = nil })
+            }
+        case .全部标签:
+            全部录音标签(整理: 整理, 标签: 标签目录, 计数: 标签计数,
+                    列表高度: min(288, max(36, 高度 - 176)),
+                    关闭: { 当前弹窗 = nil },
+                    查看: { 名称 in 当前弹窗 = nil; 打开标签(名称) },
+                    删除完成: { 名称 in
+                        if let 当前标签, 名称.contains(当前标签) {
+                            self.当前标签 = nil
+                            当前范围 = .全部
+                            重置范围搜索()
+                        }
+                    })
+        case .设备:
+            录音豆管理弹窗(设备: 设备, 列表高度: min(240, 高度 * 0.45)) {
+                设备.关闭设备管理()
+                当前弹窗 = nil
+            }
+            .frame(maxWidth: 430)
+        case .备份:
+            本地备份面板(备份: 备份, 可用高度: 高度, 关闭: { 当前弹窗 = nil },
+                    打开恢复: { 当前弹窗 = .恢复 })
+        case .恢复:
+            恢复录音库弹窗(备份: 备份, 转录: 转录, 整理: 整理, 设备: 设备,
+                      列表高度: min(304, max(76, 高度 - 268)),
+                      关闭: { 当前弹窗 = nil })
         }
+    }
+
+    private func 恢复弹窗入口焦点(_ 原弹窗: 弹窗) {
+        DispatchQueue.main.async {
+            guard 当前弹窗 == nil, !备份.恢复锁定 else { return }
+            switch 原弹窗 {
+            case .标签选择(let 键):
+                // 标签栏仍在详情中时，由原标签按钮恢复焦点。
+                if 详情编号 != 键.编号 || !整理.已有(键) ||
+                    !控制器.所有录音.contains(where: { $0.编号 == 键.编号 && $0.删除 == nil }) {
+                    范围标题聚焦 = true
+                }
+            case .全部标签: 全部标签聚焦 = true
+            case .设备(let 入口): 设备入口聚焦 = 入口
+            case .备份, .恢复: 备份入口聚焦 = true
+            }
+        }
+    }
+
+    private func 显示标签选择器(_ 键: 整理控制器.键?) {
+        当前弹窗 = 键.map(弹窗.标签选择)
     }
 
     private func 主状态(_ 条目: 本机录音库.条目) -> 范围 {
@@ -469,6 +468,9 @@ struct 录音匣: View {
             Text(范围名称)
                 .font(字体(13, .semibold))
                 .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+                .focusable()
+                .focused($范围标题聚焦)
             版本更新按钮()
             Spacer(minLength: 4)
             HStack(spacing: 6) {
@@ -492,7 +494,8 @@ struct 录音匣: View {
                 RoundedRectangle(cornerRadius: 8).strokeBorder(边线色)
                     .allowsHitTesting(false)
             }
-            本地备份按钮(备份: 备份, 仅图标: 宽度 < 630, 展开: $显示备份)
+            本地备份按钮(备份: 备份, 仅图标: 宽度 < 630, 展开: 当前弹窗 == .备份,
+                     已聚焦: $备份入口聚焦) { 当前弹窗 = .备份 }
         }
         .padding(.horizontal, 14)
         .frame(height: 58)
@@ -540,19 +543,21 @@ struct 录音匣: View {
                         .accessibilityAddTraits(当前标签 == 标签 ? .isSelected : [])
                     }
                     Button {
-                        显示全部标签 = true
+                        当前弹窗 = .全部标签
                     } label: {
                         Text("查看全部").foregroundStyle(强调色).padding(.horizontal, 10)
                             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .弹窗键盘按钮 { 当前弹窗 = .全部标签 }
+                    .focused($全部标签聚焦)
                 }
                 .font(字体(12))
             }
-            录音豆状态卡(设备: 设备) {
-                guard !显示设备连接 else { return }
-                显示设备连接 = 设备.打开设备管理()
+            录音豆状态卡(设备: 设备, 焦点: $设备入口聚焦, 入口已消失: { 范围标题聚焦 = true }) { 入口 in
+                guard 当前弹窗 == nil, 设备.打开设备管理() else { return }
+                当前弹窗 = .设备(入口)
             }
             SettingsLink {
                 Label("设置", systemImage: "slider.horizontal.3")
@@ -965,6 +970,7 @@ struct 录音匣: View {
                             ? 待整理项(条目.编号).first : nil),
                         标签页: 标签页, 标签定位: 标签定位, 打开标签: 打开标签,
                         编辑标签键: 编辑标签键, 编辑标签: 显示标签选择器,
+                        标签入口已消失: { 范围标题聚焦 = true },
                         命中帧: 定位?.帧, 搜索定位序号: 定位?.序号,
                         备份: 备份, 库版本: 备份.库版本
                     )

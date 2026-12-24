@@ -20,7 +20,7 @@ struct 录音豆管理浮层: View {
     }
 }
 
-private struct 录音豆管理弹窗: View {
+struct 录音豆管理弹窗: View {
     let 设备: 设备控制器
     let 列表高度: CGFloat
     let 关闭: () -> Void
@@ -51,6 +51,12 @@ private struct 录音豆管理弹窗: View {
     private var 重复短码: Set<String> {
         let 短码 = 新设备.map(\.识别码) + 设备.历史设备.map(\.识别码)
         return Set(Dictionary(grouping: 短码, by: { $0 }).filter { $0.value.count > 1 }.keys)
+    }
+
+    init(设备: 设备控制器, 列表高度: CGFloat, 关闭: @escaping () -> Void) {
+        self.设备 = 设备
+        self.列表高度 = 列表高度
+        self.关闭 = 关闭
     }
 
     var body: some View {
@@ -93,10 +99,13 @@ private struct 录音豆管理弹窗: View {
         }
         .overlay { RoundedRectangle(cornerRadius: 12, style: .circular).strokeBorder(边线).allowsHitTesting(false) }
         .environment(\.colorScheme, .light)
-        .onAppear { 关闭已聚焦 = true }
+        .onAppear(perform: 聚焦关闭)
         .onExitCommand {
-            if 修改设备 != nil { 修改设备 = nil }
-            else if 确认移除 != nil { 确认移除 = nil }
+            if 修改设备 != nil { 结束备注编辑() }
+            else if 确认移除 != nil {
+                确认移除 = nil
+                聚焦关闭()
+            }
             else { 关闭() }
         }
         .accessibilityElement(children: .contain)
@@ -149,30 +158,31 @@ private struct 录音豆管理弹窗: View {
         let 识别码 = 重复短码.contains(历史.识别码) ? 历史.id : 历史.识别码
         let 等待确认 = 确认移除 == 历史.id
         let 错误 = 设备.管理连接错误[历史.id]
+        let 编辑备注 = {
+            确认移除 = nil
+            关闭已聚焦 = false
+            修改设备 = 历史.id
+        }
         return 行(底色: 当前 ? Color(red: 239/255, green: 246/255, blue: 1) : .clear) {
             VStack(alignment: .leading, spacing: 0) {
                 if 修改设备 == 历史.id {
                     录音豆备注输入框(初值: 历史.备注, 占位: 历史.名称, 标签: "设备备注 \(识别码)") { 备注 in
                         设备.保存备注(备注, 设备: 历史.id)
-                        修改设备 = nil
-                    } 取消: {
-                        修改设备 = nil
-                    }
+                        结束备注编辑()
+                    } 取消: { 结束备注编辑() }
                     .frame(height: 22)
                     .overlay(alignment: .bottom) {
                         Rectangle().fill(Color(red: 184/255, green: 200/255, blue: 223/255)).frame(height: 1)
                     }
                 } else {
-                    Button {
-                        确认移除 = nil
-                        修改设备 = 历史.id
-                    } label: {
+                    Button(action: 编辑备注) {
                         Text(历史.显示名)
                             .lineLimit(1)
                             .underline(悬停名称 == 历史.id)
                             .foregroundStyle(悬停名称 == 历史.id ? 蓝色 : 正文色)
                     }
                     .buttonStyle(.plain)
+                    .弹窗键盘按钮(执行: 编辑备注)
                     .frame(height: 22)
                     .onHover { 悬停名称 = $0 ? 历史.id : nil }
                     .help("编辑设备备注")
@@ -208,6 +218,15 @@ private struct 录音豆管理弹窗: View {
             }
             .fixedSize(horizontal: true, vertical: false)
         }
+    }
+
+    private func 结束备注编辑() {
+        修改设备 = nil
+        聚焦关闭()
+    }
+
+    private func 聚焦关闭() {
+        DispatchQueue.main.async { 关闭已聚焦 = true }
     }
 
     private func 新设备行(_ 候选: 找到的设备) -> some View {
@@ -279,6 +298,7 @@ private struct 录音豆管理弹窗: View {
             .frame(width: 宽度, height: 高度)
         }
         .buttonStyle(录音豆操作样式(边线: 边线, 正文色: 正文色, 确认: 确认))
+        .弹窗键盘按钮(执行: 操作)
         .accessibilityLabel(转圈 ? "正在\(标题)" : 标题)
     }
 }

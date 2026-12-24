@@ -17,6 +17,7 @@ struct 恢复录音库弹窗: View {
     @State private var 正在恢复 = false
     @State private var 已完成 = false
     @State private var 错误: String?
+    @FocusState private var 取消聚焦: Bool
     private static let 时间格式: DateFormatter = {
         let 格式 = DateFormatter()
         格式.locale = Locale(identifier: "en_US_POSIX")
@@ -54,7 +55,17 @@ struct 恢复录音库弹窗: View {
         .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(备份配色.边框).allowsHitTesting(false) }
         .shadow(color: Color.black.opacity(0.15), radius: 14, y: 8)
         .environment(\.colorScheme, .light)
-        .accessibilityAddTraits(.isModal)
+        .onAppear { DispatchQueue.main.async { 取消聚焦 = true } }
+        .onExitCommand {
+            guard !正在恢复 else { return }
+            if 选择 != nil, !已完成 {
+                选择 = nil
+                错误 = nil
+                取消聚焦 = true
+            } else {
+                关闭()
+            }
+        }
         .task {
             defer { 正在读取 = false }
             do { 列表 = try await 备份.列出可恢复备份() }
@@ -97,10 +108,11 @@ struct 恢复录音库弹窗: View {
 
     private func 备份行(_ 条目: 可恢复备份) -> some View {
         let 已选 = 选择?.id == 条目.id
-        return Button {
+        let 选中 = {
             选择 = 条目
             错误 = nil
-        } label: {
+        }
+        return Button(action: 选中) {
             HStack(spacing: 8) {
                 Image(systemName: 已选 ? "largecircle.fill.circle" : "circle")
                     .foregroundStyle(已选 ? 备份配色.蓝色 : 备份配色.次要文字)
@@ -129,6 +141,7 @@ struct 恢复录音库弹窗: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .弹窗键盘按钮(执行: 选中)
         .accessibilityAddTraits(已选 ? .isSelected : [])
     }
 
@@ -150,11 +163,13 @@ struct 恢复录音库弹窗: View {
             Spacer()
             Button(已完成 ? "完成" : "取消", action: 关闭)
                 .buttonStyle(备份面板按钮样式())
-                .keyboardShortcut(.cancelAction)
+                .弹窗键盘按钮(执行: 关闭)
+                .focused($取消聚焦)
                 .disabled(正在恢复)
             if !正在恢复, !已完成 {
                 Button("确认覆盖并恢复", action: 开始恢复)
                     .buttonStyle(.borderedProminent)
+                    .弹窗键盘按钮(执行: 开始恢复)
                     .tint(Color(red: 0.66, green: 0.18, blue: 0.22))
                     .disabled(选择 == nil || 选择错误 != nil || 备份.恢复锁定)
             }

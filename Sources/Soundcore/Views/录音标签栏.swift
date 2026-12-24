@@ -5,7 +5,10 @@ struct 录音标签栏: View {
     let 选择器已打开: Bool
     let 打开标签: (String) -> Void
     let 编辑标签: () -> Void
-    @FocusState private var 管理按钮聚焦: Bool
+    let 入口已消失: () -> Void
+    private enum 入口: Hashable { case 添加, 更多 }
+    @FocusState private var 聚焦: 入口?
+    @State private var 打开的入口: 入口 = .添加
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -14,7 +17,15 @@ struct 录音标签栏: View {
         }
         .onChange(of: 选择器已打开) { _, 已打开 in
             if !已打开 {
-                DispatchQueue.main.async { 管理按钮聚焦 = true }
+                DispatchQueue.main.async {
+                    if !选择器已打开 {
+                        if 打开的入口 == .更多 && 标签.count <= 3 {
+                            入口已消失()
+                        } else {
+                            聚焦 = 打开的入口
+                        }
+                    }
+                }
             }
         }
     }
@@ -26,15 +37,26 @@ struct 录音标签栏: View {
                 .buttonStyle(标签按钮样式())
         }
         if 标签.count > 3 {
-            Button("+\(标签.count - 3)", action: 编辑标签)
+            Button("+\(标签.count - 3)") {
+                打开(.更多)
+            }
                 .buttonStyle(标签按钮样式())
+                .弹窗键盘按钮 { 打开(.更多) }
+                .focused($聚焦, equals: .更多)
                 .accessibilityLabel("查看全部 \(标签.count) 个标签")
         }
-        Button(标签.isEmpty ? "＋ 添加标签" : "＋", action: 编辑标签)
+        Button(标签.isEmpty ? "＋ 添加标签" : "＋") {
+            打开(.添加)
+        }
             .buttonStyle(标签按钮样式())
-            .focusable()
-            .focused($管理按钮聚焦)
+            .弹窗键盘按钮 { 打开(.添加) }
+            .focused($聚焦, equals: .添加)
             .accessibilityLabel("添加或管理标签")
+    }
+
+    private func 打开(_ 入口: 入口) {
+        打开的入口 = 入口
+        编辑标签()
     }
 
     private struct 标签按钮样式: ButtonStyle {

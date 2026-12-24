@@ -23,6 +23,7 @@ struct 录音搜索框: NSViewRepresentable {
 
     func updateNSView(_ 输入框: NSTextField, context: Context) {
         context.coordinator.视图 = self
+        输入框.isEnabled = context.environment.isEnabled
         if 输入框.stringValue != 输入,
            (输入框.currentEditor() as? NSTextView)?.hasMarkedText() != true {
             输入框.stringValue = 输入

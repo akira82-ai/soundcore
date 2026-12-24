@@ -23,12 +23,14 @@ enum 备份配色 {
 struct 本地备份按钮: View {
     let 备份: 备份控制器
     let 仅图标: Bool
-    @Binding var 展开: Bool
+    let 展开: Bool
+    let 已聚焦: FocusState<Bool>.Binding
+    let 打开: () -> Void
     @Environment(\.accessibilityReduceMotion) private var 减少动态效果
     @State private var 悬停 = false
 
     var body: some View {
-        Button { 展开.toggle() } label: {
+        Button(action: 打开) {
             HStack(spacing: 6) {
                 图标
                     .frame(width: 17, height: 17)
@@ -45,6 +47,8 @@ struct 本地备份按钮: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .弹窗键盘按钮(执行: 打开)
+        .focused(已聚焦)
         .anchorPreference(key: 备份按钮位置.self, value: .bounds) { $0 }
         .onHover { 悬停 = $0 }
         .accessibilityLabel(标题 == "备份" ? 标题 : "备份，\(标题)")
@@ -88,6 +92,7 @@ struct 本地备份按钮: View {
 
 struct 本地备份面板: View {
     let 备份: 备份控制器
+    let 可用高度: CGFloat
     let 关闭: () -> Void
     let 打开恢复: () -> Void
     @State private var 草稿: 备份控制器.配置
@@ -96,11 +101,13 @@ struct 本地备份面板: View {
     @FocusState private var 焦点: 输入项?
     @State private var 配置反馈: String?
     @State private var 配置失败 = false
+    @State private var 表单高度: CGFloat?
 
-    private enum 输入项: Hashable { case 目录, 时间, 份数 }
+    private enum 输入项: Hashable { case 关闭, 目录, 时间, 份数 }
 
-    init(备份: 备份控制器, 关闭: @escaping () -> Void, 打开恢复: @escaping () -> Void) {
+    init(备份: 备份控制器, 可用高度: CGFloat, 关闭: @escaping () -> Void, 打开恢复: @escaping () -> Void) {
         self.备份 = 备份
+        self.可用高度 = 可用高度
         self.关闭 = 关闭
         self.打开恢复 = 打开恢复
         let 配置 = 备份.当前配置
@@ -116,10 +123,19 @@ struct 本地备份面板: View {
                 Spacer(minLength: 0)
                 Button("关闭", action: 关闭)
                     .buttonStyle(备份面板按钮样式())
+                    .弹窗键盘按钮(执行: 关闭)
+                    .focused($焦点, equals: .关闭)
                     .keyboardShortcut(.cancelAction)
             }
-            状态卡.padding(.vertical, 12)
-            表单
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    状态卡.padding(.vertical, 12)
+                    表单
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { 表单高度 = $0 }
+            }
+            .frame(height: min(表单高度 ?? .infinity, max(0, 可用高度 - 100)))
+            操作栏.padding(.top, 8)
         }
         .font(.system(size: 14))
         .foregroundStyle(备份配色.正文)
@@ -135,6 +151,7 @@ struct 本地备份面板: View {
             RoundedRectangle(cornerRadius: 10).strokeBorder(备份配色.边框).allowsHitTesting(false)
         }
         .environment(\.colorScheme, .light)
+        .onAppear { DispatchQueue.main.async { 焦点 = .关闭 } }
         .onChange(of: 草稿) { _, _ in 清除已过时反馈() }
         .onChange(of: 时间输入) { _, _ in 清除已过时反馈() }
         .onChange(of: 份数输入) { _, _ in 清除已过时反馈() }
@@ -152,6 +169,7 @@ struct 本地备份面板: View {
                         .modifier(备份输入框样式(已聚焦: 焦点 == .目录))
                     Button("选择目录…", action: 选择目录)
                         .buttonStyle(备份面板按钮样式(水平内距: 7, 高度: 32))
+                        .弹窗键盘按钮(执行: 选择目录)
                 }
             }
             Toggle(isOn: $草稿.自动) { Text("自动备份") }
@@ -184,23 +202,31 @@ struct 本地备份面板: View {
             Toggle(isOn: $草稿.不备份原始音频) { Text("不备份原始音频") }
                 .toggleStyle(备份复选框样式())
                 .frame(minHeight: 32)
-            HStack(spacing: 6) {
-                Button("从备份恢复…", action: 打开恢复)
-                    .buttonStyle(备份面板按钮样式())
-                    .disabled(备份.正在备份 || 备份.恢复锁定)
-                Spacer(minLength: 0)
-                Button(失败 ? "重试备份" : "立即备份") {
-                    配置反馈 = nil
-                    配置失败 = false
-                    备份.立即备份(不备份原始音频: 草稿.不备份原始音频)
-                }
-                .buttonStyle(备份面板按钮样式())
-                .disabled(备份.正在备份 || 备份.恢复锁定 || 备份.当前配置.目录.isEmpty)
-                Button("保存配置", action: 保存)
-                    .buttonStyle(备份面板按钮样式(主要: true))
-                    .disabled(草稿.目录.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
         }
+    }
+
+    private var 操作栏: some View {
+        HStack(spacing: 6) {
+            Button("从备份恢复…", action: 打开恢复)
+                .buttonStyle(备份面板按钮样式())
+                .弹窗键盘按钮(执行: 打开恢复)
+                .disabled(备份.正在备份 || 备份.恢复锁定)
+            Spacer(minLength: 0)
+            Button(失败 ? "重试备份" : "立即备份", action: 手动备份)
+            .buttonStyle(备份面板按钮样式())
+            .弹窗键盘按钮(执行: 手动备份)
+            .disabled(备份.正在备份 || 备份.恢复锁定 || 备份.当前配置.目录.isEmpty)
+            Button("保存配置", action: 保存)
+                .buttonStyle(备份面板按钮样式(主要: true))
+                .弹窗键盘按钮(执行: 保存)
+                .disabled(草稿.目录.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    private func 手动备份() {
+        配置反馈 = nil
+        配置失败 = false
+        备份.立即备份(不备份原始音频: 草稿.不备份原始音频)
     }
 
     private var 状态卡: some View {
@@ -394,6 +420,7 @@ private struct 备份复选框样式: ToggleStyle {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .弹窗键盘按钮 { configuration.isOn.toggle() }
         .accessibilityRepresentation {
             Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.checkbox)
         }

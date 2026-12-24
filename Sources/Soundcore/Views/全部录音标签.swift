@@ -32,6 +32,7 @@ struct 全部录音标签: View {
                     .frame(width: 48, height: 32)
                     .background(.white, in: RoundedRectangle(cornerRadius: 7))
                     .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(边框色).allowsHitTesting(false) }
+                    .弹窗键盘按钮(执行: 关闭)
                     .keyboardShortcut(.cancelAction)
             }
             .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16))
@@ -39,7 +40,11 @@ struct 全部录音标签: View {
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 8)
                 .frame(height: 34)
-                .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(边框色).allowsHitTesting(false) }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(搜索聚焦 ? 备份配色.蓝色 : 边框色, lineWidth: 搜索聚焦 ? 2 : 1)
+                        .allowsHitTesting(false)
+                }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
                 .focused($搜索聚焦)
@@ -50,6 +55,7 @@ struct 全部录音标签: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Color(red: 161 / 255, green: 39 / 255, blue: 34 / 255))
                     .opacity(勾选.isEmpty ? 0.5 : 1)
+                    .弹窗键盘按钮 { 确认删除 = true }
                     .disabled(勾选.isEmpty)
             }
             .font(.system(size: 12))
@@ -77,7 +83,7 @@ struct 全部录音标签: View {
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(边框色).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.22), radius: 30, y: 16)
         .accessibilityElement(children: .contain)
-        .onAppear { 搜索聚焦 = true }
+        .onAppear { DispatchQueue.main.async { 搜索聚焦 = true } }
         .alert("删除已选的 \(勾选.count) 个标签？", isPresented: $确认删除) {
             Button("取消", role: .cancel) { }
             Button("删除标签", role: .destructive, action: 删除)
@@ -96,15 +102,15 @@ struct 全部录音标签: View {
 
     private func 标签行(_ 名称: String) -> some View {
         let 数量 = 计数[整理.标签标识(名称), default: 0]
+        let 已选 = Binding(get: { 勾选.contains(名称) },
+                         set: { if $0 { 勾选.insert(名称) } else { 勾选.remove(名称) } })
         return HStack(spacing: 8) {
-            Toggle(isOn: Binding(
-                get: { 勾选.contains(名称) },
-                set: { if $0 { 勾选.insert(名称) } else { 勾选.remove(名称) } }
-            )) {
+            Toggle(isOn: 已选) {
                 Text(名称).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.checkbox)
+            .弹窗键盘按钮 { 已选.wrappedValue.toggle() }
             Text(数量, format: .number)
                 .font(.system(size: 12)).monospacedDigit().foregroundStyle(次要色)
                 .frame(minWidth: 28, alignment: .trailing)
@@ -114,6 +120,7 @@ struct 全部录音标签: View {
                 .foregroundStyle(Color.accentColor)
                 .frame(width: 56)
                 .opacity(数量 > 0 ? 1 : 0)
+                .弹窗键盘按钮 { 查看(名称) }
                 .disabled(数量 == 0)
                 .accessibilityHidden(数量 == 0)
                 .accessibilityLabel("查看\(名称)的关联内容")
