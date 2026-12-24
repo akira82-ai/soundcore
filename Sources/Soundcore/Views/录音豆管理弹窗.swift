@@ -86,9 +86,12 @@ private struct 录音豆管理弹窗: View {
         }
         .padding(23)
         .foregroundStyle(正文色)
-        .background(.white, in: RoundedRectangle(cornerRadius: 12, style: .circular))
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .circular)
+                .fill(.white)
+                .shadow(color: Color(red: 37/255, green: 61/255, blue: 100/255).opacity(53/255), radius: 12, y: 8)
+        }
         .overlay { RoundedRectangle(cornerRadius: 12, style: .circular).strokeBorder(边线).allowsHitTesting(false) }
-        .shadow(color: Color(red: 37/255, green: 61/255, blue: 100/255).opacity(53/255), radius: 12, y: 8)
         .environment(\.colorScheme, .light)
         .onAppear { 关闭已聚焦 = true }
         .onExitCommand {

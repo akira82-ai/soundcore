@@ -1,4 +1,4 @@
-版本：v2.7.1
+版本：v2.7.2
 
 <img src="Sources/Soundcore/Resources/%E5%A3%B0%E7%AC%BA.png" width="56" height="56" alt="声笺图标">
 
@@ -14,7 +14,7 @@
 
 适用于搭载 Apple 芯片、运行 macOS 15 或更新版本的 Mac，支持 Soundcore Work（D3200）录音豆。
 
-当前版本：`0.34.1`
+当前版本：`0.34.2`
 
 ![左侧是 Soundcore Work 录音豆和充电仓，右侧是声笺的录音列表、播放器和摘要界面](docs/assets/%E5%A3%B0%E7%AC%BA%E4%B8%8E%E5%BD%95%E9%9F%B3%E8%B1%86-v1.0.0.png)
 
