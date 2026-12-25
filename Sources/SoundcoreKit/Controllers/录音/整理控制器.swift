@@ -19,6 +19,7 @@ public final class 整理控制器 {
         public var 正文: String
         public var 完成 = false
         var 类别: 事项类别?
+        fileprivate var 生成正文: String?
 
         public var 显示类别: 事项类别 { 类别 ?? .行动 }
     }
@@ -110,6 +111,7 @@ public final class 整理控制器 {
     public func 生成(_ 键: 键, 转录: 转录控制器) async {
         guard !恢复锁定, let 稿 = 转录.文字稿列表[键.编号], 稿.有文字, 处理中.insert(键).inserted else { return }
         let 版本 = 来源(稿)
+        let 请求时事项 = 键.类型 == .待办 ? 结果列表[键.编号]?.待办列表 ?? [] : []
         错误[键] = nil
         defer { 处理中.remove(键) }
 
@@ -125,15 +127,21 @@ public final class 整理控制器 {
                 更新.摘要 = 回复.摘要
                 更新.摘要来源 = 版本
             case .待办:
-                var 原有 = (更新.待办列表 ?? []).reduce(into: [String: 待办]()) { $0[$1.正文] = $1 }
-                更新.待办列表 = 回复.待办列表.map { 事项 in
+                let 当前事项 = 更新.待办列表 ?? []
+                let 当前编号 = Set(当前事项.map(\.id))
+                let 请求中已删除 = Set(请求时事项.filter { !当前编号.contains($0.id) }.map { $0.生成正文 ?? $0.正文 })
+                var 原有 = 当前事项.reduce(into: [String: 待办]()) { 原有, 条 in
+                    let 文字 = 条.生成正文 ?? 条.正文
+                    if 原有[文字] == nil { 原有[文字] = 条 }
+                }
+                更新.待办列表 = 回复.待办列表.filter { !请求中已删除.contains($0.text) }.map { 事项 in
                     var 条 = 原有.removeValue(forKey: 事项.text) ?? 待办(正文: 事项.text)
                     条.类别 = 事项.category
                     return 条
                 }
                 更新.待办来源 = 版本
             }
-            if !已有(键) || (键.类型 == .待办 && 已过期(键, 当前稿)) {
+            if !已有(键) {
                 try 保存(更新, 编号: 键.编号)
             }
             else { 草稿列表[键] = 草稿(来源: 版本, 内容: 更新) }
@@ -225,6 +233,28 @@ public final class 整理控制器 {
             try 保存(结果, 编号: 编号)
             错误[键] = nil
         } catch { 错误[键] = error.localizedDescription }
+    }
+
+    public func 编辑待办(_ 编号: UInt32, _ id: UUID, 正文: String) throws {
+        let 正文 = 正文.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !正文.isEmpty else { return }
+        guard var 结果 = 结果列表[编号], var 事项 = 结果.待办列表,
+              let 索引 = 事项.firstIndex(where: { $0.id == id }) else {
+            throw 整理错误("关键事项已不存在")
+        }
+        guard 事项[索引].正文 != 正文 else { return }
+        事项[索引].生成正文 = 事项[索引].生成正文 ?? 事项[索引].正文
+        事项[索引].正文 = 正文
+        结果.待办列表 = 事项
+        try 保存(结果, 编号: 编号)
+
+        let 键 = 键(编号, .待办)
+        if let 草稿 = 草稿列表[键],
+           let 候选索引 = 草稿.内容.待办列表?.firstIndex(where: { $0.id == id }) {
+            var 内容 = 草稿.内容
+            内容.待办列表?[候选索引].正文 = 正文
+            草稿列表[键] = .init(来源: 草稿.来源, 内容: 内容)
+        }
     }
 
     public func 删除待办(_ 编号: UInt32, _ id: UUID) throws {

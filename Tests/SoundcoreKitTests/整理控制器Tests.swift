@@ -30,6 +30,8 @@ import Testing
     let 临时路径 = 目录.appendingPathComponent("原结果")
     try FileManager.default.moveItem(at: 结果文件, to: 临时路径)
     try FileManager.default.createDirectory(at: 结果文件, withIntermediateDirectories: false)
+    #expect(throws: (any Error).self) { try 整理.编辑待办(1, 初始[0].id, 正文: "写入失败的改动") }
+    #expect(整理.结果列表[1]?.待办列表?.first?.正文 == 初始[0].正文)
     #expect(throws: (any Error).self) { try 整理.删除待办(1, 初始[1].id) }
     #expect(整理.结果列表[1]?.待办列表?.count == 2)
     #expect(整理.草稿列表[键]?.内容.待办列表?.count == 2)
@@ -49,7 +51,7 @@ import Testing
     #expect(整理.已有(键))
 }
 
-@Test @MainActor func 待办整理按文字稿版本选择直接更新或预览并保留勾选() async throws {
+@Test @MainActor func 关键事项已有结果时逐项确认并保留手改勾选与标签() async throws {
     let 目录 = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: 目录) }
     let 文字稿目录 = 目录.appendingPathComponent("稿")
@@ -58,12 +60,14 @@ import Testing
     let 稿 = 转录控制器.文字稿(采样率: 1, 段落列表: [.init(开始帧: 0, 结束帧: 1, 文字: "初稿")])
     try JSONEncoder().encode(稿).write(to: 文字稿目录.appendingPathComponent("1.json"))
     let 转录 = try 转录控制器(目录: 文字稿目录)
-    let 整理 = try 整理控制器(目录: 整理目录) { 正文, _ in
+    let 生成: (String, 整理控制器.类型) async throws -> 整理服务.产出 = { 正文, _ in
         let 邮件 = 整理服务.事项(category: .行动, text: "发邮件")
         return .init(摘要: 正文, 待办列表: 正文 == "初稿" ? [邮件] : [
-            邮件, .init(category: .决定与约束, text: "试点仅覆盖一个团队")
+            邮件, .init(category: .决定与约束, text: "试点仅覆盖一个团队"),
+            .init(category: .未决问题, text: "培训安排何时确定")
         ])
     }
+    let 整理 = try 整理控制器(目录: 整理目录, 请求: 生成)
     let 键 = 整理控制器.键(1, .待办)
     await 整理.生成(键, 转录: 转录)
     let 摘要键 = 整理控制器.键(1, .摘要)
@@ -79,20 +83,91 @@ import Testing
 
     await 整理.生成(键, 转录: 转录)
     #expect(整理.草稿列表[键] != nil)
+    try 整理.编辑待办(1, 条.id, 正文: "  周五发邮件  ")
+    #expect(整理.草稿列表[键]?.内容.待办列表?.first?.正文 == "周五发邮件")
+    try 整理.编辑待办(1, 条.id, 正文: " \n ")
+    let 首次重开 = try 整理控制器(目录: 整理目录, 请求: 生成)
+    #expect(首次重开.结果列表[1]?.待办列表?.first?.正文 == "周五发邮件")
+    #expect(首次重开.结果列表[1]?.待办列表?.first?.完成 == true)
     整理.保留(键)
 
     try 转录.编辑(编号: 1, 段落: 0, 文字: "修订稿")
     #expect(整理.已过期(键, 转录.文字稿列表[1]))
+    await 首次重开.生成(键, 转录: 转录)
+    #expect(首次重开.草稿列表[键]?.内容.待办列表?.first?.id == 条.id)
+    #expect(首次重开.草稿列表[键]?.内容.待办列表?.first?.正文 == "周五发邮件")
     await 整理.生成(键, 转录: 转录)
+    #expect(整理.结果列表[1]?.待办列表?.map(\.id) == [条.id])
+    整理.保留(键, 稿: 转录.文字稿列表[1])
     #expect(整理.草稿列表[键] == nil)
+    #expect(整理.已过期(键, 转录.文字稿列表[1]))
+    await 整理.生成(键, 转录: 转录)
+    let 候选 = try #require(整理.草稿列表[键]?.内容.待办列表)
+    #expect(候选.first?.id == 条.id)
+    #expect(候选.first?.正文 == "周五发邮件")
+    let 新事项 = try #require(候选.first { $0.显示类别 == .决定与约束 })
+    整理.确认(键, 稿: 转录.文字稿列表[1], 选中: [新事项.id])
     #expect(!整理.已过期(键, 转录.文字稿列表[1]))
     let 重开 = try 整理控制器(目录: 整理目录)
     #expect(重开.结果列表[1]?.待办列表?.map(\.完成) == [true, false])
     #expect(重开.结果列表[1]?.待办列表?.first?.id == 条.id)
+    #expect(重开.结果列表[1]?.待办列表?.first?.正文 == "周五发邮件")
     #expect(重开.结果列表[1]?.待办列表?.map(\.显示类别) == [.行动, .决定与约束])
     #expect(重开.标签(键) == ["试点", "ＡＢ"])
     #expect(重开.标签(摘要键) == ["ＡＢ"])
     #expect(Set(重开.标签目录) == ["试点", "ＡＢ"])
+}
+
+@Test @MainActor func 关键事项零结果可重做并区分生成失败过期与确认写盘失败() async throws {
+    let 目录 = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: 目录) }
+    let 稿目录 = 目录.appendingPathComponent("稿")
+    let 整理目录 = 目录.appendingPathComponent("整理")
+    try FileManager.default.createDirectory(at: 稿目录, withIntermediateDirectories: true)
+    let 稿 = 转录控制器.文字稿(采样率: 1, 段落列表: [.init(开始帧: 0, 结束帧: 1, 文字: "无事项")])
+    try JSONEncoder().encode(稿).write(to: 稿目录.appendingPathComponent("1.json"))
+    let 转录 = try 转录控制器(目录: 稿目录)
+    let 整理 = try 整理控制器(目录: 整理目录) { 正文, _ in
+        if 正文 == "失败" { throw 整理错误("模拟生成失败") }
+        let 事项: [整理服务.事项] = 正文 == "无事项" ? [] : [.init(category: .行动, text: "发邮件")]
+        return .init(摘要: nil, 待办列表: 事项)
+    }
+    let 键 = 整理控制器.键(1, .待办)
+    #expect(!整理.已有(键))
+    await 整理.生成(键, 转录: 转录)
+    #expect(整理.已有(键))
+    #expect(整理.结果列表[1]?.待办列表 == [])
+    #expect(!整理.待整理(1, 稿).contains(.待办))
+
+    try 转录.编辑(编号: 1, 段落: 0, 文字: "失败")
+    await 整理.生成(键, 转录: 转录)
+    #expect(整理.错误[键] == "模拟生成失败")
+    #expect(整理.结果列表[1]?.待办列表 == [])
+
+    try 转录.编辑(编号: 1, 段落: 0, 文字: "修订")
+    await 整理.生成(键, 转录: 转录)
+    #expect(整理.草稿列表[键]?.内容.待办列表?.count == 1)
+    try 转录.编辑(编号: 1, 段落: 0, 文字: "再次修订")
+    整理.确认(键, 稿: 转录.文字稿列表[1])
+    #expect(整理.草稿列表[键] == nil)
+    #expect(整理.错误[键] == "文字稿已变化，请重新生成")
+    #expect(整理.结果列表[1]?.待办列表 == [])
+
+    await 整理.生成(键, 转录: 转录)
+    let 结果文件 = 整理目录.appendingPathComponent("1.json")
+    let 原结果文件 = 目录.appendingPathComponent("原结果.json")
+    try FileManager.default.moveItem(at: 结果文件, to: 原结果文件)
+    try FileManager.default.createDirectory(at: 结果文件, withIntermediateDirectories: false)
+    整理.确认(键, 稿: 转录.文字稿列表[1])
+    #expect(整理.草稿列表[键]?.内容.待办列表?.count == 1)
+    #expect(整理.结果列表[1]?.待办列表 == [])
+    #expect(整理.错误[键] != nil)
+    try FileManager.default.removeItem(at: 结果文件)
+    try FileManager.default.moveItem(at: 原结果文件, to: 结果文件)
+    整理.确认(键, 稿: 转录.文字稿列表[1])
+    #expect(整理.结果列表[1]?.待办列表?.first?.正文 == "发邮件")
+    #expect(整理.草稿列表[键] == nil)
+    #expect(整理.错误[键] == nil)
 }
 
 @Test @MainActor func 摘要手改落盘，文字稿改动后生成仅预览并保留标签() async throws {

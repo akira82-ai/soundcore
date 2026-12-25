@@ -3,7 +3,7 @@ import SoundcoreKit
 import SwiftUI
 
 private enum 关键事项焦点: Hashable {
-    case 页签(String), 事项(UUID), 删除(UUID)
+    case 页签(String), 事项(UUID), 编辑(UUID), 删除(UUID)
 }
 
 @MainActor
@@ -95,6 +95,9 @@ struct 录音回听: View {
     @State private var 所选变更: Set<UUID> = []
     @State private var 待确认删除: UUID?
     @State private var 删除事项错误: String?
+    @State private var 编辑事项: UUID?
+    @State private var 事项正文 = ""
+    @State private var 事项保存错误: String?
     @FocusState private var 事项焦点: 关键事项焦点?
     @State private var 编辑错误: String?
     @FocusState private var 聚焦段落: Int?
@@ -115,6 +118,7 @@ struct 录音回听: View {
             HStack(spacing: 14) {
                 ForEach(页签.allCases, id: \.self) { 页 in
                     Button {
+                        guard 当前页签 != .待办 || 页 == .待办 || 保存事项正文() else { return }
                         当前页签 = 页
                     } label: {
                         VStack(spacing: 6) {
@@ -207,6 +211,7 @@ struct 录音回听: View {
         .onChange(of: 标签定位) { 定位标签页() }
         .onChange(of: 当前页签) { 旧页, _ in
             if 旧页 == .摘要 { 自动保存摘要() }
+            if 旧页 == .待办 { 保存事项正文() }
             所选变更.removeAll()
             待确认删除 = nil
             删除事项错误 = nil
@@ -232,6 +237,7 @@ struct 录音回听: View {
         .onDisappear {
             自动保存正文()
             自动保存摘要()
+            保存事项正文()
             回听.暂停()
             if 库版本 == 备份.库版本, 回听.已就绪 {
                 位置记录.离开(详情标识, 位置: 回听.位置)
@@ -330,6 +336,8 @@ struct 录音回听: View {
                     if let 错误 {
                         if 类型 == .摘要, 草稿 != nil {
                             状态说明("确认摘要失败，当前摘要和新版候选均已保留。\(错误)", 出错: true)
+                        } else if 类型 == .待办, 草稿 != nil {
+                            状态说明("确认保存失败，当前关键事项和候选均已保留，可再次确认。\(错误)", 出错: true)
                         } else {
                             状态说明(已有 ? "更新失败，当前\(内容名)仍可用。\(错误)" : 错误, 出错: true)
                         }
@@ -347,7 +355,7 @@ struct 录音回听: View {
                     } else {
                         Button(错误 == nil ? (已有 ? "重新生成" : 首次)
                                : "重试生成") {
-                            guard 类型 != .摘要 || 自动保存摘要() else { return }
+                            guard 类型 == .摘要 ? 自动保存摘要() : 保存事项正文() else { return }
                             所选变更.removeAll()
                             Task { await 整理.生成(键, 转录: 转录) }
                         }
@@ -361,6 +369,11 @@ struct 录音回听: View {
             if 类型 == .摘要 { 摘要正文 }
             if 类型 == .待办, let 待办 = 结果?.待办列表 {
                 if let 删除事项错误 { 异常提示(删除事项错误) }
+                if let 事项保存错误 {
+                    异常提示(事项保存错误) {
+                        Button("重试保存") { 保存事项正文() }
+                    }
+                }
                 if 待办.isEmpty { Text("未发现关键事项").foregroundStyle(次要色) }
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(整理控制器.事项类别.allCases, id: \.self) { 类别 in
@@ -382,7 +395,10 @@ struct 录音回听: View {
                                         事项: 条,
                                         已确认: Binding(get: { 条.完成 }, set: { _ in 整理.切换待办(编号, 条.id) }),
                                         待确认删除: 待确认删除 == 条.id,
+                                        编辑正文: 编辑事项 == 条.id ? $事项正文 : nil,
                                         焦点: $事项焦点,
+                                        开始编辑: { 开始编辑事项(条) },
+                                        结束编辑: { if 编辑事项 == 条.id { 保存事项正文() } },
                                         请求删除: { 操作删除事项(条.id, 待办: 待办) },
                                         取消删除: { 待确认删除 = nil }
                                     )
@@ -395,8 +411,33 @@ struct 录音回听: View {
                 }
             }
             if 初始整理页 != nil && 整理.待整理(编号, 稿).contains(其他) {
-                Button("去\(其他.显示名称)") { 当前页签 = 其他 == .摘要 ? .摘要 : .待办 }
+                Button("去\(其他.显示名称)") {
+                    guard 类型 != .待办 || 保存事项正文() else { return }
+                    当前页签 = 其他 == .摘要 ? .摘要 : .待办
+                }
             }
+        }
+    }
+
+    private func 开始编辑事项(_ 条: 整理控制器.待办) {
+        guard 编辑事项 != 条.id, 保存事项正文() else { return }
+        待确认删除 = nil
+        事项正文 = 条.正文
+        编辑事项 = 条.id
+    }
+
+    @discardableResult
+    private func 保存事项正文() -> Bool {
+        guard let 编辑事项 else { return true }
+        guard 库版本 == 备份.库版本 else { return false }
+        do {
+            try 整理.编辑待办(编号, 编辑事项, 正文: 事项正文)
+            self.编辑事项 = nil
+            事项保存错误 = nil
+            return true
+        } catch {
+            事项保存错误 = "保存关键事项失败。\(error.localizedDescription)"
+            return false
         }
     }
 
@@ -414,6 +455,7 @@ struct 录音回听: View {
             待确认删除 = id
             return
         }
+        guard 保存事项正文() else { return }
         待确认删除 = nil
         do {
             try 整理.删除待办(编号, id)
@@ -537,11 +579,11 @@ struct 录音回听: View {
         let (增, 减, 改类) = 待办变更(键, 草稿: 草稿)
         let 无变更 = 增.isEmpty && 减.isEmpty && 改类.isEmpty
         Button("保留当前结果") {
-            guard 键.类型 != .摘要 || 自动保存摘要() else { return }
+            guard 键.类型 == .摘要 ? 自动保存摘要() : 保存事项正文() else { return }
             整理.保留(键, 稿: 稿)
         }
         Button {
-            guard 键.类型 != .摘要 || 自动保存摘要() else { return }
+            guard 键.类型 == .摘要 ? 自动保存摘要() : 保存事项正文() else { return }
             整理.确认(键, 稿: 稿, 选中: 所选变更)
         } label: {
             Text(键.类型 == .摘要 ? "替换摘要" : 无变更 ? "确认无变更" : "应用所选变更")
@@ -1000,7 +1042,10 @@ private struct 关键事项行: View {
     let 事项: 整理控制器.待办
     @Binding var 已确认: Bool
     let 待确认删除: Bool
+    let 编辑正文: Binding<String>?
     let 焦点: FocusState<关键事项焦点?>.Binding
+    let 开始编辑: () -> Void
+    let 结束编辑: () -> Void
     let 请求删除: () -> Void
     let 取消删除: () -> Void
     @State private var 悬停行 = false
@@ -1012,21 +1057,30 @@ private struct 关键事项行: View {
         HStack(alignment: .top, spacing: 8) {
             HStack(alignment: .top, spacing: 6) {
                 Toggle(事项.正文, isOn: $已确认)
-                    .toggleStyle(.checkbox)
-                    .labelsHidden()
+                    .toggleStyle(关键事项勾选样式())
                     .focusable()
                     .focused(焦点, equals: .事项(事项.id))
-                    .frame(height: 21)
-                Text(事项.正文)
-                    .font(.custom("PingFang SC", fixedSize: 14))
-                    // 苹方 14 pt 在 macOS 上的默认行高为 20 pt。
-                    .lineSpacing(1)
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { 已确认.toggle() }
-                    .accessibilityHidden(true)
+                    .alignmentGuide(.top) { 尺寸 in 尺寸[VerticalAlignment.center] - 10.5 }
+                if let 编辑正文 {
+                    关键事项输入框(正文: 编辑正文, 结束编辑: 结束编辑)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: .bottom) {
+                            Rectangle().fill(.white).frame(height: 1).allowsHitTesting(false)
+                        }
+                } else {
+                    Button(action: 开始编辑) {
+                        Text(事项.正文)
+                            .font(.custom("PingFang SC", fixedSize: 14))
+                            .lineSpacing(1)
+                            .foregroundStyle(.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focused(焦点, equals: .编辑(事项.id))
+                    .accessibilityHint("编辑关键事项正文")
+                }
             }
             Button(action: 请求删除) {
                 (待确认删除 ? 界面图标.勾选 : .回收站).图像()
@@ -1042,9 +1096,132 @@ private struct 关键事项行: View {
                 if 待确认删除 { 确认取消监听(取消: 取消删除) }
             }
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, 10.5)
         .contentShape(Rectangle())
         .onHover { 悬停行 = $0 }
+    }
+}
+
+private struct 关键事项勾选样式: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(configuration.isOn ? 工作台配色.强调 : 工作台配色.控件)
+                .overlay {
+                    if configuration.isOn {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(工作台配色.强调前景)
+                    } else {
+                        RoundedRectangle(cornerRadius: 3)
+                            .strokeBorder(工作台配色.次要文字)
+                    }
+                }
+                .frame(width: 14, height: 14)
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation {
+            Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.checkbox)
+        }
+    }
+}
+
+private struct 关键事项输入框: NSViewRepresentable {
+    @Binding var 正文: String
+    let 结束编辑: () -> Void
+    private static let 字体 = NSFont(name: "PingFangSC-Regular", size: 14) ?? .systemFont(ofSize: 14)
+    private static let 段落样式: NSParagraphStyle = {
+        let 样式 = NSMutableParagraphStyle()
+        样式.lineSpacing = 1
+        样式.lineBreakMode = .byWordWrapping
+        return 样式
+    }()
+
+    func makeCoordinator() -> 协调器 { 协调器(self) }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let 输入框 = NSTextField(string: 正文)
+        输入框.font = Self.字体
+        输入框.setAccessibilityLabel("编辑关键事项正文")
+        输入框.isBordered = false
+        输入框.focusRingType = .none
+        输入框.drawsBackground = false
+        输入框.cell?.wraps = true
+        输入框.cell?.isScrollable = false
+        输入框.lineBreakMode = .byWordWrapping
+        输入框.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        输入框.delegate = context.coordinator
+        context.coordinator.监听外部点击(输入框)
+        DispatchQueue.main.async { [weak 输入框] in
+            guard let 输入框, 输入框.window?.makeFirstResponder(输入框) == true,
+                  let 编辑器 = 输入框.currentEditor() as? NSTextView else { return }
+            编辑器.defaultParagraphStyle = Self.段落样式
+            编辑器.setSelectedRange(NSRange(location: 编辑器.string.utf16.count, length: 0))
+        }
+        return 输入框
+    }
+
+    func updateNSView(_ 输入框: NSTextField, context: Context) {
+        context.coordinator.视图 = self
+        输入框.isEnabled = context.environment.isEnabled
+        if 输入框.currentEditor() == nil, 输入框.stringValue != 正文 { 输入框.stringValue = 正文 }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
+        guard let 宽度 = proposal.width, 宽度.isFinite else { return nil }
+        let 高度 = (正文 as NSString).boundingRect(
+            with: CGSize(width: max(1, 宽度 - 4), height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: Self.字体, .paragraphStyle: Self.段落样式]
+        ).height
+        return CGSize(width: 宽度, height: max(21, ceil(高度)))
+    }
+
+    static func dismantleNSView(_ 输入框: NSTextField, coordinator: 协调器) {
+        if let 监听 = coordinator.监听 { NSEvent.removeMonitor(监听) }
+    }
+
+    @MainActor
+    final class 协调器: NSObject, NSTextFieldDelegate {
+        var 视图: 关键事项输入框
+        var 监听: Any?
+
+        init(_ 视图: 关键事项输入框) { self.视图 = 视图 }
+
+        func controlTextDidChange(_ 通知: Notification) {
+            guard let 输入框 = 通知.object as? NSTextField,
+                  let 编辑器 = 输入框.currentEditor() as? NSTextView, !编辑器.hasMarkedText() else { return }
+            视图.正文 = 编辑器.string
+        }
+
+        func controlTextDidEndEditing(_ 通知: Notification) {
+            let 结束编辑 = 视图.结束编辑
+            DispatchQueue.main.async { 结束编辑() }
+        }
+
+        func control(_ 控件: NSControl, textView: NSTextView, doCommandBy 指令: Selector) -> Bool {
+            guard 指令 == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else { return false }
+            视图.正文 = textView.string
+            控件.window?.makeFirstResponder(nil)
+            return true
+        }
+
+        func 监听外部点击(_ 输入框: NSTextField) {
+            监听 = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak 输入框] 事件 in
+                MainActor.assumeIsolated {
+                    guard let 输入框, let 窗口 = 输入框.window, 事件.windowNumber == 窗口.windowNumber,
+                          let 编辑器 = 输入框.currentEditor(), 窗口.firstResponder === 编辑器,
+                          !输入框.bounds.contains(输入框.convert(事件.locationInWindow, from: nil)) else { return }
+                    DispatchQueue.main.async { [weak 输入框, weak 编辑器] in
+                        guard let 输入框, let 编辑器, 输入框.window?.firstResponder === 编辑器 else { return }
+                        输入框.window?.makeFirstResponder(nil)
+                    }
+                }
+                return 事件
+            }
+        }
     }
 }
 
