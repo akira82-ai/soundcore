@@ -126,6 +126,16 @@ import Testing
     await 控制器.生成主题(编号: 1) { _ in throw 整理错误("服务失败") }
     #expect(控制器.分组错误[1] == "服务失败")
     #expect(控制器.文字稿列表[1]?.主题列表 == 初次)
+
+    let 稿件路径 = 目录.appendingPathComponent("1.json")
+    let 已保存 = 目录.appendingPathComponent("原稿.json")
+    let 当前稿 = try #require(控制器.文字稿列表[1])
+    try FileManager.default.moveItem(at: 稿件路径, to: 已保存)
+    try FileManager.default.createDirectory(at: 稿件路径, withIntermediateDirectories: false)
+    await 控制器.生成主题(编号: 1) { _ in 更新 }
+    #expect(控制器.分组错误[1] != nil)
+    #expect(控制器.文字稿列表[1] == 当前稿)
+    #expect(try JSONDecoder().decode(转录控制器.文字稿.self, from: Data(contentsOf: 已保存)) == 当前稿)
 }
 
 @Test func 阅读块只在主题和要点边界换段() throws {

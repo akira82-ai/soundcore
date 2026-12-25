@@ -50,11 +50,21 @@ struct 录音回听: View {
     }
 
     private struct 阅读切片: TextAttribute { let 索引: Int }
+    private struct 原文命中: Hashable, TextAttribute {
+        let 帧: Int64
+        let 段内序号: Int
+    }
     private struct 切片定位: Hashable { let 帧: Int64 }
     private struct 阅读块坐标: Hashable { let 帧: Int64 }
+    private struct 文字稿跳转 {
+        enum 目标 { case 切片(Int64), 段落(Int64), 原文(原文命中) }
+        let id = UUID()
+        let 目标: 目标
+    }
 
     let 标题: String
     let 保存标题: (String) throws -> Void
+    let 窗口宽度: CGFloat
     let 内容宽度: CGFloat
     let 边距: CGFloat
     let 处理下一条: (() -> Void)?
@@ -85,7 +95,12 @@ struct 录音回听: View {
     @State private var 详情标识 = UUID()
     @State private var 显示转录设置 = false
     @State private var 当前段落帧: Int64?
-    @State private var 播放条定位序号: UUID?
+    @State private var 待跳转: 文字稿跳转?
+    @State private var 段落居顶 = false
+    @State private var 原文查询 = ""
+    @State private var 原文命中列表: [原文命中] = []
+    @State private var 原文命中序号: Int?
+    @State private var 待定位原文: 原文命中?
     @Environment(\.accessibilityReduceMotion) private var 减少动态效果
     @State private var 编辑索引: Int?
     @State private var 编辑文字 = ""
@@ -108,6 +123,12 @@ struct 录音回听: View {
     @State private var 回听 = 回听控制器()
     @State private var 当前页签: 页签 = .文字稿
 
+    private var 页内关键词: String { 原文查询.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var 文字稿高亮词: String { 页内关键词.isEmpty ? 搜索 : 页内关键词 }
+    private var 当前原文命中: 原文命中? {
+        原文命中序号.map { 原文命中列表[$0] }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             录音标题栏(标题: 标题, 编号: 编号, 稿: 转录.文字稿列表[编号], 整理: 整理,
@@ -119,6 +140,7 @@ struct 录音回听: View {
                 ForEach(页签.allCases, id: \.self) { 页 in
                     Button {
                         guard 当前页签 != .待办 || 页 == .待办 || 保存事项正文() else { return }
+                        guard 当前页签 != .文字稿 || 页 == .文字稿 || 自动保存正文() else { return }
                         当前页签 = 页
                     } label: {
                         VStack(spacing: 6) {
@@ -147,45 +169,14 @@ struct 录音回听: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .bottom) { 边线色.frame(height: 1) }
             .padding(.horizontal, 边距)
-            ScrollViewReader { 滚动 in
-                ScrollView {
-                    let 正文 = VStack(alignment: .leading, spacing: 0) {
-                        Group {
-                            if 当前页签 == .文字稿 { 文字稿内容(滚动: 滚动) }
-                            else { 整理内容(当前页签 == .摘要 ? .摘要 : .待办) }
-                        }
-                        .id(当前页签)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 边距)
-                    .padding(.bottom, 12)
-
-                    if 减少动态效果 {
-                        正文
-                    } else {
-                        正文.keyframeAnimator(initialValue: 1.0, trigger: 当前页签) { 内容, 进度 in
-                            内容.opacity(0.6 + 0.4 * 进度).offset(y: 4 * (1 - 进度))
-                        } keyframes: { _ in
-                            MoveKeyframe(0)
-                            LinearKeyframe(1, duration: 0.20, timingCurve: .easeOut)
-                        }
-                    }
-                }
-                .task(id: 搜索定位序号) {
-                    await Task.yield()
-                    guard !Task.isCancelled else { return }
-                    if let 命中帧 {
-                        滚动至切片(命中帧, 滚动: 滚动)
-                    } else if let 命中事项 {
-                        滚动.scrollTo(命中事项, anchor: .center)
-                        事项焦点 = .事项(命中事项)
-                    }
-                }
-                .task(id: 播放条定位序号) {
-                    guard 播放条定位序号 != nil, let 帧 = 当前段落帧 else { return }
-                    await Task.yield()
-                    guard !Task.isCancelled, 当前页签 == .文字稿, 当前段落帧 == 帧 else { return }
-                    滚动至切片(帧, 滚动: 滚动)
+            if 减少动态效果 {
+                页签正文
+            } else {
+                页签正文.keyframeAnimator(initialValue: 1.0, trigger: 当前页签) { 视图, 进度 in
+                    视图.opacity(0.6 + 0.4 * 进度).offset(y: 4 * (1 - 进度))
+                } keyframes: { _ in
+                    MoveKeyframe(0)
+                    LinearKeyframe(1, duration: 0.20, timingCurve: .easeOut)
                 }
             }
             if let 处理下一条 {
@@ -244,6 +235,30 @@ struct 录音回听: View {
             }
         }
         .task(id: 回听.正在播放) { await 回听.更新播放进度() }
+    }
+
+    @ViewBuilder
+    private var 页签正文: some View {
+        if 当前页签 == .文字稿 {
+            文字稿页面
+        } else {
+            ScrollViewReader { 滚动 in
+                ScrollView {
+                    整理内容(当前页签 == .摘要 ? .摘要 : .待办)
+                        .id(当前页签)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 边距)
+                        .padding(.bottom, 12)
+                }
+                .task(id: 搜索定位序号) {
+                    guard 当前页签 == .待办, let 命中事项 else { return }
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    滚动.scrollTo(命中事项, anchor: .center)
+                    事项焦点 = .事项(命中事项)
+                }
+            }
+        }
     }
 
     @discardableResult
@@ -603,16 +618,69 @@ struct 录音回听: View {
     private func 定位命中() {
         guard 搜索定位序号 != nil else { return }
         if let 命中页 { 当前页签 = 命中页 == .摘要 ? .摘要 : .待办 }
-        当前段落帧 = 命中帧
-        guard let 命中帧, let 稿 = 转录.文字稿列表[编号] else { return }
-        当前页签 = .文字稿
+        guard let 命中帧, let 稿 = 转录.文字稿列表[编号],
+              稿.段落列表.contains(where: { $0.开始帧 == 命中帧 }) else { return }
+        更新原文命中(关键词: "")
+        原文查询 = ""
+        跳至文字稿(命中帧)
         回听.定位标记(Double(命中帧) / 稿.采样率)
+    }
+
+    private func 跳至文字稿(_ 帧: Int64, 居顶: Bool = false) {
+        待定位原文 = nil
+        当前段落帧 = 帧
+        当前页签 = .文字稿
+        待滚动切片 = nil
+        段落居顶 = 居顶
+        待跳转 = 文字稿跳转(目标: 居顶 ? .段落(帧) : .切片(帧))
+    }
+
+    private func 更新原文查询(_ 查询: String) {
+        let 关键词 = 查询.trimmingCharacters(in: .whitespacesAndNewlines)
+        if 关键词 != 页内关键词 {
+            guard 自动保存正文() else { return }
+            更新原文命中(关键词: 关键词)
+        }
+        原文查询 = 查询
+    }
+
+    private func 更新原文命中(关键词: String) {
+        原文命中序号 = nil
+        待定位原文 = nil
+        if let 待跳转, case .原文 = 待跳转.目标 { self.待跳转 = nil }
+        guard !关键词.isEmpty, let 稿 = 转录.文字稿列表[编号] else {
+            原文命中列表 = []
+            return
+        }
+        原文命中列表 = 稿.段落列表.flatMap { 段 in
+            文字匹配范围(段.文字 ?? "", 关键词: 关键词).indices.map {
+                原文命中(帧: 段.开始帧, 段内序号: $0)
+            }
+        }
+    }
+
+    private func 切换原文命中(_ 方向: Int) {
+        let 数量 = 原文命中列表.count
+        guard 数量 > 0, 自动保存正文() else { return }
+        let 序号: Int
+        if 方向 == 0 { 序号 = 0 }
+        else if let 当前 = 原文命中序号 { 序号 = (当前 + 方向 + 数量) % 数量 }
+        else { 序号 = 方向 < 0 ? 数量 - 1 : 0 }
+        let 命中 = 原文命中列表[序号]
+        聚焦段落 = nil
+        编辑索引 = nil
+        展开切片 = nil
+        原文命中序号 = 序号
+        当前段落帧 = 命中.帧
+        待滚动切片 = nil
+        段落居顶 = true
+        待跳转 = 文字稿跳转(目标: .原文(命中))
     }
 
     private func 滚动至切片(_ 帧: Int64, 滚动: ScrollViewProxy) {
         guard let 稿 = 转录.文字稿列表[编号],
-              let 索引 = 稿.段落列表.firstIndex(where: { $0.开始帧 == 帧 }),
-              let 块 = 稿.阅读块列表.first(where: { $0.切片.contains(索引) }) else { return }
+              let 索引 = 稿.段落列表.firstIndex(where: { $0.开始帧 == 帧 }) else { return }
+        guard let 块 = 稿.阅读块列表.first(where: { $0.切片.contains(索引) }) else { return }
         let 定位 = 切片定位(帧: 帧)
         待滚动切片 = nil
         if let 展开切片, 块.切片.contains(展开切片) {
@@ -627,69 +695,285 @@ struct 录音回听: View {
         }
     }
 
-    private func 文字稿内容(滚动: ScrollViewProxy) -> some View {
+    private var 文字稿页面: some View {
         let 稿 = 转录.文字稿列表[编号]
         let 工作 = 转录.任务列表[编号]
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 9) {
             转录状态栏(稿: 稿, 工作: 工作)
             if let 错误 = 转录.分组错误[编号] {
-                异常提示("主题分组失败 · \(错误)")
+                异常提示("生成段落导航失败 · \(错误)")
             }
-
             if let 稿, 稿.有文字 {
-                let 主题 = 稿.主题列表 ?? []
-                let 主题起点 = Dictionary(主题.enumerated().map { ($0.element.start, $0.offset) },
-                                        uniquingKeysWith: { 首项, _ in 首项 })
                 let 可编辑 = 工作 == nil && 转录.状态列表[编号] != .转录中
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(稿.阅读块列表, id: \.切片.lowerBound) { 块 in
-                        let 索引 = 块.切片.lowerBound
-                        VStack(alignment: .leading, spacing: 0) {
-                            if let 主题索引 = 主题起点[索引] {
-                                let 下组起点 = 主题.dropFirst(主题索引 + 1).first?.start ?? 稿.段落列表.count
-                                if 下组起点 > 索引, 下组起点 <= 稿.段落列表.count {
-                                    文字稿主题头(主题[主题索引].title, 首帧: 稿.段落列表[索引].开始帧,
-                                              末帧: 稿.段落列表[下组起点 - 1].结束帧, 采样率: 稿.采样率,
-                                              分隔: 主题索引 > 0)
-                                }
-                            }
-                            if 块.切片.count == 1 {
-                                时间轴段落(稿.段落列表[索引], 索引: 索引, 采样率: 稿.采样率,
-                                          可编辑: 可编辑, 子标题: 块.子标题)
-                            } else if let 展开切片, 块.切片.contains(展开切片), 可编辑 {
-                                ForEach(块.切片, id: \.self) { 切片 in
-                                    时间轴段落(稿.段落列表[切片], 索引: 切片, 采样率: 稿.采样率,
-                                              可编辑: true, 子标题: 切片 == 索引 ? 块.子标题 : nil)
-                                        .id(切片定位(帧: 稿.段落列表[切片].开始帧))
-                                }
-                                Button("完成编辑") {
-                                    guard 自动保存正文() else { return }
-                                    聚焦段落 = nil
-                                    编辑索引 = nil
-                                    self.展开切片 = nil
-                                }
-                                .padding(.leading, 92)
-                                .task(id: 展开切片) {
-                                    await Task.yield()
-                                    guard !Task.isCancelled, self.展开切片 == 展开切片 else { return }
-                                    滚动.scrollTo(切片定位(帧: 稿.段落列表[展开切片].开始帧), anchor: .center)
-                                    聚焦段落 = 展开切片
-                                }
-                            } else {
-                                合并正文(块, 稿: 稿, 可编辑: 可编辑, 滚动: 滚动)
-                            }
+                let 阅读块 = 稿.阅读块列表
+                let 主题起点 = Dictionary((稿.主题列表 ?? []).map { ($0.start, $0) },
+                                      uniquingKeysWith: { 首项, _ in 首项 })
+                let 标题 = 阅读块.flatMap { 块 in
+                    let 起点 = 块.切片.lowerBound
+                    let 名称 = 块.子标题 ?? 主题起点[起点]?.title ?? "第 \(起点 + 1) 段"
+                    return repeatElement(名称, count: 块.切片.count)
+                }
+                GeometryReader { 几何 in
+                    let 紧凑 = 窗口宽度 <= 640
+                    let 搜索反馈高度: CGFloat = 页内关键词.isEmpty ? 0 : 27
+                    let 列表可用高度 = max(0, 几何.size.height - (紧凑 ? 205 : 105) - 搜索反馈高度)
+                    let 排列 = 紧凑
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                        : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                    let 导航段落 = 阅读块.map(\.切片.lowerBound)
+                    let 主题标题 = 主题起点.filter { $0.value.subtopics?.isEmpty == false }.mapValues(\.title)
+                    let 所选索引 = 当前段落帧.flatMap { 帧 in 稿.段落列表.firstIndex { $0.开始帧 == 帧 } }
+                    let 所选导航 = 所选索引.flatMap { 索引 in
+                        阅读块.first { $0.切片.contains(索引) }?.切片.lowerBound
+                    }
+                    排列 {
+                        段落导航(稿, 可见段落: 导航段落, 标题: 标题, 主题标题: 主题标题,
+                              所选索引: 所选导航, 列表高限: min(紧凑 ? 92 : 316, 列表可用高度))
+                            .frame(width: 紧凑 ? 几何.size.width : min(195, max(138, 几何.size.width - 16)))
+                        GeometryReader { 正文几何 in
+                            文字稿滚动区(稿, 阅读块: 阅读块, 标题: 标题,
+                                  可编辑: 可编辑, 视口高度: 正文几何.size.height)
                         }
-                        .coordinateSpace(name: 阅读块坐标(帧: 稿.段落列表[索引].开始帧))
-                        .id(稿.段落列表[索引].开始帧)
                     }
                 }
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, 边距)
+        .padding(.bottom, 10)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: 稿?.段落列表) { 更新原文命中(关键词: 页内关键词) }
+    }
+
+    private var 原文搜索栏: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("搜索原文")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(文字稿强调色)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 4) {
+                TextField("输入关键词", text: Binding(get: { 原文查询 }, set: { 更新原文查询($0) }))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .accessibilityLabel("搜索此录音的原文")
+                    .onSubmit { 切换原文命中(0) }
+                if !原文查询.isEmpty {
+                    Button { 更新原文查询("") } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 11))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清空原文搜索")
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 29)
+            .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(边线色).allowsHitTesting(false) }
+            if !页内关键词.isEmpty {
+                HStack(spacing: 4) {
+                    let 数量 = 原文命中列表.count
+                    let 状态 = 数量 == 0 ? "未找到匹配原文" : 原文命中序号.map { "\($0 + 1) / \(数量) 处" } ?? "\(数量) 处"
+                    Text(状态)
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(次要色)
+                        .lineLimit(1)
+                        .help(状态)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    原文命中按钮("上一处", 图标: "arrow.up", 方向: -1)
+                    原文命中按钮("下一处", 图标: "arrow.down", 方向: 1)
+                }
+                .disabled(原文命中列表.isEmpty)
             }
         }
     }
 
-    private func 文字稿主题头(_ 标题: String, 首帧: Int64, 末帧: Int64, 采样率: Double, 分隔: Bool) -> some View {
+    private func 原文命中按钮(_ 标题: String, 图标: String, 方向: Int) -> some View {
+        Button { 切换原文命中(方向) } label: {
+            Image(systemName: 图标)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(文字稿强调色)
+                .frame(width: 22, height: 22, alignment: .center)
+                .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 5))
+                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(边线色) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(标题)
+        .help(标题)
+    }
+
+    private func 段落导航(_ 稿: 转录控制器.文字稿, 可见段落: [Int], 标题: [String], 主题标题: [Int: String],
+                      所选索引: Int?, 列表高限: CGFloat) -> some View {
+        let 行数 = 可见段落.count + 主题标题.count
+        let 高度 = min(列表高限, CGFloat(max(0, 32 * 行数 - 4)))
+        return VStack(alignment: .leading, spacing: 5) {
+            原文搜索栏
+            边线色.frame(height: 1).padding(.vertical, 3).accessibilityHidden(true)
+            Text("段落导航")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(文字稿强调色)
+                .accessibilityAddTraits(.isHeader)
+            if 行数 > 0 {
+                ScrollViewReader { 滚动 in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 4) {
+                            ForEach(可见段落, id: \.self) { 索引 in
+                                if let 标题 = 主题标题[索引] {
+                                    Text(标题)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(次要色)
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 6)
+                                        .frame(height: 28)
+                                        .accessibilityAddTraits(.isHeader)
+                                }
+                                let 段 = 稿.段落列表[索引]
+                                let 秒 = Double(段.开始帧) / 稿.采样率
+                                let 名称 = 标题[索引]
+                                Button {
+                                    guard 自动保存正文() else { return }
+                                    跳至文字稿(段.开始帧, 居顶: true)
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(名称).font(.system(size: 12)).lineLimit(1)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        Text(时间(秒)).font(.system(size: 11, design: .monospaced))
+                                            .foregroundStyle(文字稿强调色).fixedSize()
+                                    }
+                                    .padding(.horizontal, 6)
+                                    .frame(height: 28)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(段落导航按钮样式(选中: 所选索引 == 索引))
+                                .accessibilityLabel("段落导航 · \(时间(秒)) · \(名称)")
+                                .accessibilityAddTraits(所选索引 == 索引 ? .isSelected : [])
+                                .help(名称)
+                                .id(索引)
+                            }
+                        }
+                    }
+                    .accessibilityLabel("段落导航列表")
+                    .onChange(of: 所选索引, initial: true) { _, 索引 in
+                        if let 索引 { 滚动.scrollTo(索引) }
+                    }
+                }
+                .frame(height: 高度)
+                .padding(.top, 1)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(工作台配色.导航, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(边线色).allowsHitTesting(false) }
+    }
+
+    private func 文字稿滚动区(_ 稿: 转录控制器.文字稿, 阅读块: [转录控制器.文字稿.阅读块],
+                        标题: [String], 可编辑: Bool, 视口高度: CGFloat) -> some View {
+        ScrollViewReader { 滚动 in
+            ScrollView {
+                文字稿阅读块(稿, 阅读块: 阅读块, 标题: 标题, 可编辑: 可编辑,
+                         滚动: 滚动, 视口高度: 视口高度)
+            }
+            .accessibilityLabel("文字稿正文")
+            .task(id: 待跳转?.id) {
+                guard let 请求 = 待跳转 else { return }
+                await Task.yield()
+                guard !Task.isCancelled, 待跳转?.id == 请求.id else { return }
+                switch 请求.目标 {
+                case let .切片(帧): 滚动至切片(帧, 滚动: 滚动)
+                case let .段落(帧): 滚动.scrollTo(帧, anchor: .top)
+                case let .原文(命中):
+                    if let 索引 = 稿.段落列表.firstIndex(where: { $0.开始帧 == 命中.帧 }),
+                       let 块 = 阅读块.first(where: { $0.切片.contains(索引) }) {
+                        // 让懒加载先挂载阅读块，再由文字布局定位到实际命中行。
+                        滚动.scrollTo(稿.段落列表[块.切片.lowerBound].开始帧, anchor: .top)
+                        待定位原文 = 命中
+                        滚动请求 = UUID()
+                    }
+                }
+                待跳转 = nil
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private func 正文末尾留白(_ 视口高度: CGFloat) -> some View {
+        if 段落居顶 {
+            // 给末段留足滚动距离，使段首也能对齐视口顶部。
+            Color.clear.frame(height: 视口高度)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func 正文段落标题(_ 标题: String) -> some View {
+        Text(标题).font(.system(size: 13, weight: .semibold))
+            .accessibilityAddTraits(.isHeader)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 9)
+    }
+
+    private func 文字稿阅读块(_ 稿: 转录控制器.文字稿, 阅读块: [转录控制器.文字稿.阅读块],
+                         标题: [String], 可编辑: Bool, 滚动: ScrollViewProxy, 视口高度: CGFloat) -> some View {
+        let 主题 = 稿.主题列表 ?? []
+        let 主题起点 = Dictionary(主题.enumerated().map { ($0.element.start, $0.offset) },
+                                uniquingKeysWith: { 首项, _ in 首项 })
+        return LazyVStack(alignment: .leading, spacing: 4) {
+            ForEach(阅读块, id: \.切片.lowerBound) { 块 in
+                let 索引 = 块.切片.lowerBound
+                let 主题索引 = 主题起点[索引]
+                VStack(alignment: .leading, spacing: 0) {
+                    if let 主题索引 {
+                        let 下组起点 = 主题.dropFirst(主题索引 + 1).first?.start ?? 稿.段落列表.count
+                        if 下组起点 > 索引, 下组起点 <= 稿.段落列表.count {
+                            文字稿主题头(主题[主题索引].title, 首帧: 稿.段落列表[索引].开始帧,
+                                      末帧: 稿.段落列表[下组起点 - 1].结束帧, 采样率: 稿.采样率,
+                                      分隔: 主题索引 > 0,
+                                      居顶: 段落居顶 && 当前段落帧 == 稿.段落列表[索引].开始帧)
+                        }
+                    }
+                    if 主题索引 == nil || 块.子标题 != nil {
+                        正文段落标题(标题[索引])
+                    }
+                    if 块.切片.count == 1 {
+                        时间轴段落(稿.段落列表[索引], 索引: 索引, 采样率: 稿.采样率,
+                                  可编辑: 可编辑)
+                    } else if let 展开切片, 块.切片.contains(展开切片), 可编辑 {
+                        ForEach(块.切片, id: \.self) { 切片 in
+                            时间轴段落(稿.段落列表[切片], 索引: 切片, 采样率: 稿.采样率,
+                                      可编辑: true)
+                                .id(切片定位(帧: 稿.段落列表[切片].开始帧))
+                        }
+                        Button("完成编辑") {
+                            guard 自动保存正文() else { return }
+                            聚焦段落 = nil
+                            编辑索引 = nil
+                            self.展开切片 = nil
+                        }
+                    .padding(.leading, 88)
+                        .task(id: 展开切片) {
+                            await Task.yield()
+                            guard !Task.isCancelled, self.展开切片 == 展开切片 else { return }
+                            滚动.scrollTo(切片定位(帧: 稿.段落列表[展开切片].开始帧), anchor: .center)
+                            聚焦段落 = 展开切片
+                        }
+                    } else {
+                        合并正文(块, 稿: 稿, 可编辑: 可编辑, 滚动: 滚动)
+                    }
+                }
+                .coordinateSpace(name: 阅读块坐标(帧: 稿.段落列表[索引].开始帧))
+                .id(稿.段落列表[索引].开始帧)
+            }
+            正文末尾留白(视口高度)
+        }
+    }
+
+    private func 文字稿主题头(_ 标题: String, 首帧: Int64, 末帧: Int64, 采样率: Double,
+                             分隔: Bool, 居顶: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if 分隔 {
+            if 分隔 && !居顶 {
                 Rectangle().fill(Color.primary.opacity(0.065)).frame(height: 1)
                     .padding(.top, 12)
                     .accessibilityHidden(true)
@@ -703,7 +987,7 @@ struct 录音回听: View {
                     .foregroundStyle(次要色)
                     .fixedSize()
             }
-            .padding(.top, 17)
+            .padding(.top, 居顶 ? 0 : 17)
             .padding(.bottom, 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -716,12 +1000,8 @@ struct 录音回听: View {
         let 首帧 = 段落[首片].开始帧
         return 时间轴阅读块(段落[首片], 采样率: 稿.采样率, 高亮整行: false) {
             VStack(alignment: .leading, spacing: 5) {
-                if let 子标题 = 块.子标题 {
-                    Text(子标题).font(.system(size: 13, weight: .semibold))
-                        .accessibilityAddTraits(.isHeader)
-                }
                 if let 正文 = 合并文字(块.切片, 段落: 段落) {
-                    正文.overlayPreferenceValue(Text.LayoutKey.self) { 布局 in
+                    原文定位层(正文).overlayPreferenceValue(Text.LayoutKey.self) { 布局 in
                         if let 正文布局 = 布局.first {
                             GeometryReader { 几何 in
                                 let 原点 = 几何[正文布局.origin]
@@ -778,8 +1058,7 @@ struct 录音回听: View {
             let 段 = 段落[索引]
             guard let 文字 = 段.文字, !文字.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             let 已定位 = 当前段落帧 == 段.开始帧
-            let 文字片段 = Text(高亮(文字, 搜索: 搜索, 定位: 已定位))
-                .customAttribute(阅读切片(索引: 索引))
+            let 文字片段 = 文字稿文字(文字, 帧: 段.开始帧, 切片: 阅读切片(索引: 索引), 定位: 已定位)
             if let 已有正文 = 正文 {
                 let 间距 = 上一末字?.isASCII == true && 上一末字?.isWhitespace == false &&
                     文字.first?.isASCII == true && 文字.first?.isLetter == true ? " " : ""
@@ -799,16 +1078,14 @@ struct 录音回听: View {
     }
 
     private func 时间轴段落(_ 段: 转录控制器.段落, 索引: Int, 采样率: Double,
-                          可编辑: Bool, 子标题: String?) -> some View {
+                          可编辑: Bool) -> some View {
         时间轴阅读块(段, 采样率: 采样率) {
             VStack(alignment: .leading, spacing: 5) {
-                if let 子标题 {
-                    Text(子标题).font(.system(size: 13, weight: .semibold))
-                        .accessibilityAddTraits(.isHeader)
-                }
                 if 可编辑 {
-                    let 高亮正文 = 聚焦段落 != 索引 && !搜索.isEmpty &&
-                        段.文字?.range(of: 搜索, options: .caseInsensitive) != nil
+                    let 高亮正文 = 聚焦段落 != 索引 && !文字稿高亮词.isEmpty &&
+                        (编辑索引 != 索引 || 编辑错误 == nil) &&
+                        段.文字?.range(of: 文字稿高亮词, options: [.caseInsensitive, .diacriticInsensitive],
+                                    locale: .current) != nil
                     TextField("段落正文", text: Binding(
                         get: { 编辑索引 == 索引 ? 编辑文字 : 段.文字 ?? "" },
                         set: { 新文字 in
@@ -826,7 +1103,7 @@ struct 录音回听: View {
                     .focused($聚焦段落, equals: 索引)
                     .foregroundStyle(高亮正文 ? Color.clear : Color.primary)
                     .overlay(alignment: .topLeading) {
-                        if 高亮正文 { 段落正文(段.文字).allowsHitTesting(false).accessibilityHidden(true) }
+                        if 高亮正文 { 段落正文(段.文字, 帧: 段.开始帧).allowsHitTesting(false).accessibilityHidden(true) }
                     }
                     if 编辑索引 == 索引, let 编辑错误 {
                         Text("自动保存失败 · \(编辑错误)")
@@ -834,7 +1111,7 @@ struct 录音回听: View {
                             .foregroundStyle(.red)
                     }
                 } else {
-                    段落正文(段.文字).textSelection(.enabled)
+                    段落正文(段.文字, 帧: 段.开始帧).textSelection(.enabled)
                 }
             }
         }
@@ -844,56 +1121,98 @@ struct 录音回听: View {
                                         高亮整行: Bool = true, @ViewBuilder 正文: () -> 内容) -> some View {
         let 秒 = Double(段.开始帧) / 采样率
         let 已定位 = 当前段落帧 == 段.开始帧
-        return HStack(alignment: .top, spacing: 13) {
-            Color.clear.frame(width: 79, height: 32).accessibilityHidden(true)
+        return HStack(alignment: .top, spacing: 8) {
+            Color.clear.frame(width: 60, height: 22).accessibilityHidden(true)
             正文()
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 9)
-            .padding(.trailing, 8)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 11)
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(已定位 && 高亮整行 ? 工作台配色.强调 : 边线色)
+                        .frame(width: 2)
+                        .allowsHitTesting(false)
+                }
         }
-        .background(alignment: .leading) {
-            Rectangle()
-                .fill(边线色)
-                .frame(width: 1)
-                .padding(.leading, 79)
-        }
-        .overlay(alignment: .leading) {
+        .overlay(alignment: .topLeading) {
             Button {
-                当前段落帧 = 段.开始帧
+                guard 回听.已就绪 else { return }
                 回听.定位标记(秒)
+                跳至文字稿(段.开始帧)
             } label: {
                 Text(时间(秒))
-                    .monospacedDigit()
+                    .font(.system(size: 11).monospacedDigit())
                     .fixedSize()
-                    .padding(.top, 11)
-                    .padding(.trailing, 11)
-                    .frame(width: 79, alignment: .trailing)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(边线色) }
+                    .frame(width: 60, alignment: .leading)
                     .frame(maxHeight: .infinity, alignment: .topTrailing)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .font(.caption)
-            .foregroundStyle(Color.accentColor)
+            .foregroundStyle(文字稿强调色)
+            .disabled(!回听.已就绪)
             .accessibilityLabel("定位到 \(时间(秒))")
         }
-        .overlay(alignment: .topLeading) {
-            Circle()
-                .fill(已定位 ? Color.accentColor : 边线色)
-                .frame(width: 7, height: 7)
-                .offset(x: 76, y: 13)
-                .accessibilityHidden(true)
-                .allowsHitTesting(false)
-        }
-        .background(Color.accentColor.opacity(已定位 && 高亮整行 ? 0.10 : 0), in: RoundedRectangle(cornerRadius: 7))
+        .padding(.horizontal, 9)
+        .padding(.vertical, 10)
+        .background(已定位 && 高亮整行 ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 10))
     }
 
     @ViewBuilder
-    private func 段落正文(_ 文字: String?) -> some View {
-        if let 文字, !文字.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Text(高亮(文字, 搜索: 搜索))
+    private func 段落正文(_ 文字: String?, 帧: Int64? = nil) -> some View {
+        if let 文字, let 帧, !文字.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            原文定位层(文字稿文字(文字, 帧: 帧))
         } else {
             Text("本段未识别到文字").font(.footnote).foregroundStyle(次要色)
+        }
+    }
+
+    private func 文字稿文字(_ 文字: String, 帧: Int64, 切片: 阅读切片? = nil, 定位: Bool = false) -> Text {
+        func 标注切片(_ 文字: Text) -> Text {
+            if let 切片 { return 文字.customAttribute(切片) }
+            return 文字
+        }
+        guard let 命中 = 当前原文命中, 命中.帧 == 帧 else {
+            return 标注切片(Text(高亮(文字, 搜索: 文字稿高亮词, 定位: 定位, 全部命中: true)))
+        }
+        let 范围 = 文字匹配范围(文字, 关键词: 页内关键词)
+        guard 范围.indices.contains(命中.段内序号) else { return 标注切片(Text(verbatim: 文字)) }
+        let 当前 = 范围[命中.段内序号]
+        // 保留原字符串的匹配范围，避免拆分后把跨边界的内容重新识别为命中。
+        var 高亮文字 = 高亮(文字, 搜索: 页内关键词, 定位: 定位, 全部命中: true)
+        guard let 开始 = AttributedString.Index(当前.lowerBound, within: 高亮文字),
+              let 结束 = AttributedString.Index(当前.upperBound, within: 高亮文字) else {
+            return 标注切片(Text(高亮文字))
+        }
+        高亮文字[开始..<结束].backgroundColor = 工作台配色.强调
+        高亮文字[开始..<结束].foregroundColor = 工作台配色.强调前景
+        let 前文 = 标注切片(Text(AttributedString(高亮文字[..<开始])))
+        let 当前词 = 标注切片(Text(AttributedString(高亮文字[开始..<结束])).customAttribute(命中))
+        let 后文 = 标注切片(Text(AttributedString(高亮文字[结束...])))
+        return Text("\(前文)\(当前词)\(后文)")
+    }
+
+    private func 原文定位层(_ 文字: Text) -> some View {
+        文字.overlayPreferenceValue(Text.LayoutKey.self) { 布局 in
+            if let 命中 = 待定位原文,
+               let 正文布局 = 布局.first,
+               let 行 = 正文布局.layout.first(where: { 行 in 行.contains { $0[原文命中.self] == 命中 } }) {
+                GeometryReader { 几何 in
+                    let 行顶 = 几何[正文布局.origin].y + 行.typographicBounds.rect.minY
+                    原文滚动锚点(请求: 滚动请求) {
+                        guard 待定位原文 == 命中 else { return false }
+                        待定位原文 = nil
+                        return true
+                    }
+                    .frame(width: 1, height: 1)
+                    .offset(y: 行顶)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
         }
     }
 
@@ -924,9 +1243,9 @@ struct 录音回听: View {
         } 操作: {
             if 有旧稿, 稿?.已完成 == true, 工作 == nil, 状态 != .转录中 {
                 if 转录.正在分组.contains(编号) {
-                    Text("正在按主题分组…")
+                    Text("正在生成段落导航…")
                 } else {
-                    Button(稿?.主题列表 == nil ? "按主题分组" : "重新分组") {
+                    Button(稿?.主题列表 == nil ? "生成段落导航" : "重新生成段落导航") {
                         guard 自动保存正文() else { return }
                         Task { await 转录.生成主题(编号: 编号) }
                     }
@@ -942,6 +1261,7 @@ struct 录音回听: View {
     }
 
     private var 状态错误色: Color { 工作台配色.错误 }
+    private var 文字稿强调色: Color { Color(red: 191 / 255, green: 201 / 255, blue: 1) }
 
     private func 处理进度(_ 进度: Double? = nil) -> some View {
         ProgressView(value: 进度)
@@ -1017,25 +1337,51 @@ struct 录音回听: View {
 
     private func 定位文字稿(_ 秒数: TimeInterval) {
         guard 回听.已就绪, let 帧 = 转录.文字稿列表[编号]?.就近文字段落帧(秒数: 秒数) else { return }
-        当前段落帧 = 帧
-        当前页签 = .文字稿
-        播放条定位序号 = UUID()
+        跳至文字稿(帧)
     }
 
     private func 时间(_ 秒数: TimeInterval) -> String { 回听时间(秒数, 总时长: 回听.时长) }
 
 }
 
-func 高亮(_ 正文: String, 搜索: String, 定位: Bool = false) -> AttributedString {
+func 高亮(_ 正文: String, 搜索: String, 定位: Bool = false, 全部命中: Bool = false) -> AttributedString {
     var 结果 = AttributedString(正文)
     if 定位 { 结果.backgroundColor = Color.accentColor.opacity(0.16) }
     let 词 = 搜索.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !词.isEmpty, let 命中 = 正文.localizedStandardRange(of: 词),
-       let 开始 = AttributedString.Index(命中.lowerBound, within: 结果),
-       let 结束 = AttributedString.Index(命中.upperBound, within: 结果) {
-        结果[开始..<结束].backgroundColor = .yellow.opacity(0.38)
+    guard !词.isEmpty else { return 结果 }
+    for 命中 in 文字匹配范围(正文, 关键词: 词, 首个命中: !全部命中) {
+        if let 开始 = AttributedString.Index(命中.lowerBound, within: 结果),
+           let 结束 = AttributedString.Index(命中.upperBound, within: 结果) {
+            结果[开始..<结束].backgroundColor = .yellow.opacity(0.38)
+        }
     }
     return 结果
+}
+
+private func 文字匹配范围(_ 正文: String, 关键词: String, 首个命中: Bool = false) -> [Range<String.Index>] {
+    guard !关键词.isEmpty else { return [] }
+    var 范围: [Range<String.Index>] = []
+    var 起点 = 正文.startIndex
+    while let 命中 = 正文.range(of: 关键词, options: [.caseInsensitive, .diacriticInsensitive],
+                             range: 起点..<正文.endIndex, locale: .current), !命中.isEmpty {
+        范围.append(命中)
+        if 首个命中 { break }
+        起点 = 命中.upperBound
+    }
+    return 范围
+}
+
+private struct 段落导航按钮样式: ButtonStyle {
+    let 选中: Bool
+    @State private var 悬停 = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(选中 ? 工作台配色.正文 : 工作台配色.次要文字)
+            .background(选中 || 悬停 || configuration.isPressed ? 工作台配色.选中 : .clear,
+                        in: RoundedRectangle(cornerRadius: 6))
+            .onHover { 悬停 = $0 }
+    }
 }
 
 private struct 关键事项行: View {
@@ -1125,6 +1471,43 @@ private struct 关键事项勾选样式: ToggleStyle {
         .accessibilityRepresentation {
             Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.checkbox)
         }
+    }
+}
+
+private struct 原文滚动锚点: NSViewRepresentable {
+    let 请求: UUID
+    let 消费请求: () -> Bool
+
+    final class Coordinator {
+        var 请求: UUID?
+        var 任务: Task<Void, Never>?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ 锚点: NSView, context: Context) {
+        let 协调器 = context.coordinator
+        guard 协调器.请求 != 请求 else { return }
+        协调器.请求 = 请求
+        协调器.任务?.cancel()
+        协调器.任务 = Task { @MainActor [weak 锚点] in
+            await Task.yield()
+            guard !Task.isCancelled, let 锚点, let 滚动 = 锚点.enclosingScrollView,
+                  let 内容 = 滚动.documentView, 消费请求() else { return }
+            // 阅读块挂载后，使用命中行在原生滚动内容中的实际位置。
+            let 行 = 内容.convert(锚点.bounds, from: 锚点)
+            let 视口 = 滚动.contentView
+            let 位置 = 内容.isFlipped ? 行.minY - 12 : 行.maxY + 12 - 视口.bounds.height
+            视口.scroll(to: 视口.constrainBoundsRect(
+                CGRect(origin: CGPoint(x: 视口.bounds.minX, y: 位置), size: 视口.bounds.size)
+            ).origin)
+            滚动.reflectScrolledClipView(视口)
+        }
+    }
+
+    static func dismantleNSView(_ 锚点: NSView, coordinator: Coordinator) {
+        coordinator.任务?.cancel()
     }
 }
 
