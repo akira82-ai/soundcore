@@ -2,6 +2,7 @@ import SwiftUI
 
 struct 录音匣弹窗层<内容: View>: View {
     var 备份锚点: Anchor<CGRect>?
+    var 顶部居中 = false
     var 点击背景: (() -> Void)?
     @ViewBuilder var 内容视图: (CGFloat) -> 内容
 
@@ -11,9 +12,10 @@ struct 录音匣弹窗层<内容: View>: View {
     var body: some View {
         GeometryReader { 几何 in
             let 锚点 = 备份锚点.map { 几何[$0] }
-            let 顶部 = 锚点.map { $0.maxY + 8 } ?? 12
-            let 可用高度 = max(0, 几何.size.height - 顶部 - 12)
-            ZStack(alignment: 锚点 == nil ? .center : .topTrailing) {
+            let 顶部 = 锚点.map { $0.maxY + 8 } ?? min(72, max(12, 几何.size.height * 0.09))
+            let 可用高度 = max(0, 几何.size.height - (锚点 != nil || 顶部居中 ? 顶部 : 12) - 12)
+            let 对齐: Alignment = 锚点 != nil ? .topTrailing : (顶部居中 ? .top : .center)
+            ZStack(alignment: 对齐) {
                 Color(red: 8 / 255, green: 10 / 255, blue: 21 / 255)
                     .opacity(0.5)
                     .ignoresSafeArea()
@@ -27,7 +29,7 @@ struct 录音匣弹窗层<内容: View>: View {
                     .accessibilityAddTraits(.isModal)
                     .opacity(减少动态效果 || 已进入 ? 1 : 0.6)
                     .offset(y: 减少动态效果 || 已进入 ? 0 : 4)
-                    .padding(.top, 锚点 == nil ? 0 : 顶部)
+                    .padding(.top, 锚点 != nil || 顶部居中 ? 顶部 : 0)
                     .padding(.trailing, 锚点.map { 几何.size.width - $0.maxX } ?? 0)
             }
         }

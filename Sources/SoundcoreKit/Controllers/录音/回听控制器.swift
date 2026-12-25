@@ -42,7 +42,13 @@ public final class 回听控制器 {
     public func 打开(_ 文件: URL) {
         guard 播放器 == nil else { return }
         do {
-            播放器 = try AVAudioPlayer(contentsOf: 文件)
+            let 音频 = try AVAudioPlayer(contentsOf: 文件)
+            guard 音频.duration.isFinite, 音频.duration > 0 else {
+                错误 = "无法读取这条录音的音频。"
+                return
+            }
+            播放器 = 音频
+            错误 = nil
         } catch {
             播放器 = nil
             错误 = FileManager.default.fileExists(atPath: 文件.path)

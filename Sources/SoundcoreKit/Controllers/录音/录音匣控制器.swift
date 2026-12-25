@@ -27,17 +27,18 @@ public final class 录音匣控制器 {
 
     public var 总数: Int { 录音库.列表.count }
 
+    public static let 录音列表时区 = TimeZone(identifier: "Asia/Shanghai")!
+
     public enum 日期组: String, CaseIterable {
         case 今天, 昨天, 本周, 本月, 更早, 日期未知
     }
 
     public func 分组(
-        搜索: String, 仅加星: Bool, 已删除: Bool = false, 现在: Date = .now, 时区: TimeZone = .current,
+        搜索: String, 仅加星: Bool, 已删除: Bool = false, 现在: Date = .now, 时区: TimeZone = 录音匣控制器.录音列表时区,
         包含: (本机录音库.条目) -> Bool = { _ in true },
         补充匹配: (本机录音库.条目) -> Bool = { _ in false }
     ) -> [(日期: 日期组, 录音: [本机录音库.条目])] {
         let 条目 = 匹配录音(搜索: 搜索, 仅加星: 仅加星, 已删除: 已删除, 包含: 包含, 补充匹配: 补充匹配)
-            .sorted(by: Self.时间较新)
         var 日历 = Calendar(identifier: .gregorian)
         日历.timeZone = 时区
         日历.firstWeekday = 2
@@ -54,19 +55,19 @@ public final class 录音匣控制器 {
             return .更早
         }
         return 日期组.allCases.compactMap { 日期 in
-            分组[日期].map { (日期, $0) }
+            分组[日期].map { 条目 in
+                (日期, 条目.sorted { Self.录制分钟($0) > Self.录制分钟($1) })
+            }
         }
     }
 
     public func 按时长排序(
-        搜索: String, 仅加星: Bool, 包含: (本机录音库.条目) -> Bool = { _ in true },
+        搜索: String, 仅加星: Bool, 已删除: Bool = false,
+        包含: (本机录音库.条目) -> Bool = { _ in true },
         补充匹配: (本机录音库.条目) -> Bool = { _ in false }
     ) -> [本机录音库.条目] {
-        匹配录音(搜索: 搜索, 仅加星: 仅加星, 已删除: false, 包含: 包含, 补充匹配: 补充匹配)
-            .sorted {
-                if $0.时长 == $1.时长 { return Self.时间较新($0, $1) }
-                return $0.时长 > $1.时长
-            }
+        匹配录音(搜索: 搜索, 仅加星: 仅加星, 已删除: 已删除, 包含: 包含, 补充匹配: 补充匹配)
+            .sorted { $0.时长 > $1.时长 }
     }
 
     private func 匹配录音(
@@ -80,9 +81,8 @@ public final class 录音匣控制器 {
         }
     }
 
-    private nonisolated static func 时间较新(_ 左: 本机录音库.条目, _ 右: 本机录音库.条目) -> Bool {
-        if 左.录制时间 == 右.录制时间 { return 左.编号 > 右.编号 }
-        return (左.录制时间 ?? .distantPast) > (右.录制时间 ?? .distantPast)
+    private static func 录制分钟(_ 条目: 本机录音库.条目) -> Double {
+        条目.录制时间.map { floor($0.timeIntervalSinceReferenceDate / 60) } ?? -.infinity
     }
 
     public nonisolated static func 搜索文字稿(

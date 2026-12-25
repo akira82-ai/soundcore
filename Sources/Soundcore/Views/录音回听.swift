@@ -3,7 +3,7 @@ import SoundcoreKit
 import SwiftUI
 
 private enum 关键事项焦点: Hashable {
-    case 页签(String), 删除(UUID)
+    case 页签(String), 事项(UUID), 删除(UUID)
 }
 
 struct 录音回听: View {
@@ -27,8 +27,11 @@ struct 录音回听: View {
 
     let 标题: String
     let 保存标题: (String) throws -> Void
-    let 窄详情: Bool
+    let 内容宽度: CGFloat
+    let 边距: CGFloat
+    let 处理下一条: (() -> Void)?
     let 录制信息: String
+    let 录音状态: String
     let 文件: URL
     let 标记: [TimeInterval]
     let 次要色: Color
@@ -45,14 +48,15 @@ struct 录音回听: View {
     let 编辑标签: (整理控制器.键) -> Void
     let 标签入口已消失: () -> Void
     let 命中帧: Int64?
+    let 命中页: 整理控制器.类型?
+    let 命中事项: UUID?
     let 搜索定位序号: Int?
     let 备份: 备份控制器
     let 库版本: Int
     @State private var 显示转录设置 = false
     @State private var 当前段落帧: Int64?
     @State private var 播放条定位序号: UUID?
-    @State private var 悬停播放 = false
-    @GestureState private var 拖动预览: TimeInterval?
+    @Environment(\.accessibilityReduceMotion) private var 减少动态效果
     @State private var 编辑索引: Int?
     @State private var 编辑文字 = ""
     @State private var 展开切片: Int?
@@ -71,38 +75,12 @@ struct 录音回听: View {
     @State private var 回听 = 回听控制器()
     @State private var 当前页签: 页签 = .文字稿
 
-    private var 时长: TimeInterval { 回听.时长 }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
-                录音标题栏(标题: 标题, 编号: 编号, 稿: 转录.文字稿列表[编号], 整理: 整理,
-                         窄详情: 窄详情, 保存: 保存标题)
-                Text(录制信息).font(.custom("PingFang SC", fixedSize: 12)).foregroundStyle(次要色)
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 9) {
-                    播放按钮
-                    进度条.frame(minWidth: 120)
-                    时间显示
-                }
-                VStack(alignment: .trailing, spacing: 4) {
-                    HStack(spacing: 9) {
-                        播放按钮
-                        进度条
-                    }
-                    时间显示
-                }
-            }
-            .disabled(!回听.已就绪)
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 10).fill(工作台配色.控件))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(工作台配色.边线))
-            .padding(.top, 7)
-
-            if let 错误 = 回听.错误 {
-                异常提示(错误)
-            }
+            录音标题栏(标题: 标题, 编号: 编号, 稿: 转录.文字稿列表[编号], 整理: 整理,
+                     内容宽度: 内容宽度, 录制信息: 录制信息, 录音状态: 录音状态, 保存: 保存标题)
+                .padding(.horizontal, 边距)
+                .padding(.top, 22)
 
             HStack(spacing: 14) {
                 ForEach(页签.allCases, id: \.self) { 页 in
@@ -134,19 +112,40 @@ struct 录音回听: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .bottom) { 边线色.frame(height: 1) }
+            .padding(.horizontal, 边距)
             ScrollViewReader { 滚动 in
                 ScrollView {
-                    Group {
-                        if 当前页签 == .文字稿 { 文字稿内容(滚动: 滚动) }
-                        else { 整理内容(当前页签 == .摘要 ? .摘要 : .待办) }
+                    let 正文 = VStack(alignment: .leading, spacing: 0) {
+                        Group {
+                            if 当前页签 == .文字稿 { 文字稿内容(滚动: 滚动) }
+                            else { 整理内容(当前页签 == .摘要 ? .摘要 : .待办) }
+                        }
+                        .id(当前页签)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 边距)
+                    .padding(.bottom, 12)
+
+                    if 减少动态效果 {
+                        正文
+                    } else {
+                        正文.keyframeAnimator(initialValue: 1.0, trigger: 当前页签) { 内容, 进度 in
+                            内容.opacity(0.6 + 0.4 * 进度).offset(y: 4 * (1 - 进度))
+                        } keyframes: { _ in
+                            MoveKeyframe(0)
+                            LinearKeyframe(1, duration: 0.20, timingCurve: .easeOut)
+                        }
+                    }
                 }
                 .task(id: 搜索定位序号) {
-                    guard let 命中帧 else { return }
                     await Task.yield()
                     guard !Task.isCancelled else { return }
-                    滚动至切片(命中帧, 滚动: 滚动)
+                    if let 命中帧 {
+                        滚动至切片(命中帧, 滚动: 滚动)
+                    } else if let 命中事项 {
+                        滚动.scrollTo(命中事项, anchor: .center)
+                        事项焦点 = .事项(命中事项)
+                    }
                 }
                 .task(id: 播放条定位序号) {
                     guard 播放条定位序号 != nil, let 帧 = 当前段落帧 else { return }
@@ -155,6 +154,11 @@ struct 录音回听: View {
                     滚动至切片(帧, 滚动: 滚动)
                 }
             }
+            if let 处理下一条 {
+                Button("处理下一条 →", action: 处理下一条)
+                    .padding(.horizontal, 边距)
+            }
+            回听播放器(回听: 回听, 文件: 文件, 标记: 标记, 边距: 边距, 提交定位: 提交播放定位)
         }
         .onAppear {
             回听.打开(文件)
@@ -341,6 +345,7 @@ struct 录音回听: View {
                                         请求删除: { 操作删除事项(条.id, 待办: 待办) },
                                         取消删除: { 待确认删除 = nil }
                                     )
+                                    .id(条.id)
                                     .overlay(alignment: .bottom) { 边线色.frame(height: 1) }
                                 }
                             }
@@ -513,6 +518,8 @@ struct 录音回听: View {
     }
 
     private func 定位命中() {
+        guard 搜索定位序号 != nil else { return }
+        if let 命中页 { 当前页签 = 命中页 == .摘要 ? .摘要 : .待办 }
         当前段落帧 = 命中帧
         guard let 命中帧, let 稿 = 转录.文字稿列表[编号] else { return }
         当前页签 = .文字稿
@@ -919,21 +926,6 @@ struct 录音回听: View {
         }
     }
 
-    private var 播放按钮: some View {
-        Button {
-            回听.切换播放()
-        } label: {
-            (回听.正在播放 ? 界面图标.暂停 : .播放).图像(17)
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(悬停播放 ? Color(red: 56 / 255, green: 65 / 255, blue: 87 / 255)
-                    : Color(red: 39 / 255, green: 43 / 255, blue: 59 / 255), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .onHover { 悬停播放 = $0 }
-        .accessibilityLabel(回听.正在播放 ? "暂停" : "播放")
-    }
-
     private func 提交播放定位(_ 秒数: TimeInterval) {
         guard 回听.已就绪, 秒数.isFinite else { return }
         回听.定位(秒数)
@@ -943,86 +935,8 @@ struct 录音回听: View {
         播放条定位序号 = UUID()
     }
 
-    private var 进度条: some View {
-        let 有效范围 = 0...(时长 > 0 ? 时长 : 1)
-        let 有效标记 = 标记.indices.filter { 有效范围.contains(标记[$0]) }
-        let 末端留白: CGFloat = 6
+    private func 时间(_ 秒数: TimeInterval) -> String { 回听时间(秒数, 总时长: 回听.时长) }
 
-        return VStack(spacing: 0) {
-            GeometryReader { 几何 in
-                let 轨道宽 = max(1, 几何.size.width - 2 * 末端留白)
-                let 进度宽 = 轨道宽 * ((拖动预览 ?? 回听.位置) / 有效范围.upperBound)
-
-                ZStack(alignment: .leading) {
-                    Capsule().fill(工作台配色.边线)
-                        .frame(width: 轨道宽, height: 5)
-                        .offset(x: 末端留白)
-                    Capsule().fill(.tint)
-                        .frame(width: 进度宽, height: 5)
-                        .offset(x: 末端留白)
-                    Circle().fill(.tint)
-                        .frame(width: 12, height: 12)
-                        .offset(x: 进度宽)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .updating($拖动预览) { 拖动, 预览, _ in
-                        let 比例 = min(max(0, (拖动.location.x - 末端留白) / 轨道宽), 1)
-                        预览 = 比例 * 时长
-                    }
-                    .onEnded { 拖动 in
-                        提交播放定位((拖动.location.x - 末端留白) / 轨道宽 * 时长)
-                    })
-            }
-            .frame(height: 16)
-            .accessibilityRepresentation {
-                Slider(value: Binding(get: { 回听.位置 }, set: { 提交播放定位($0) }), in: 有效范围) {
-                    Text("回听位置")
-                }
-                .accessibilityValue(时间(回听.位置))
-            }
-
-            if 回听.已就绪 && !有效标记.isEmpty {
-                GeometryReader { 几何 in
-                    let 轨道宽 = max(1, 几何.size.width - 2 * 末端留白)
-                    ForEach(有效标记, id: \.self) { 索引 in
-                        let 秒数 = 标记[索引]
-                        let 已选 = 回听.位置 == 秒数
-                        Button {
-                            回听.定位标记(秒数)
-                        } label: {
-                            界面图标.旗形.图像(13)
-                                .foregroundStyle(已选 ? AnyShapeStyle(.tint) : AnyShapeStyle(Color(red: 162 / 255, green: 169 / 255, blue: 179 / 255)))
-                                .frame(width: 18, height: 14)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(时间(秒数))
-                        .accessibilityLabel("重点标记 \(索引 + 1)，\(时间(秒数))")
-                        .accessibilityAddTraits(已选 ? .isSelected : [])
-                        .position(x: 末端留白 + 轨道宽 * (秒数 / 时长), y: 7)
-                    }
-                }
-                .frame(height: 14)
-            }
-        }
-    }
-
-    private var 时间显示: some View {
-        Text("\(时间(拖动预览 ?? 回听.位置)) / \(时间(时长))")
-            .font(.system(size: 11, design: .monospaced))
-            .foregroundStyle(次要色)
-            .fixedSize()
-    }
-
-    private func 时间(_ 秒数: TimeInterval) -> String {
-        let 秒 = Int(秒数)
-        if 时长 >= 3600 {
-            return String(format: "%d:%02d:%02d", 秒 / 3600, 秒 / 60 % 60, 秒 % 60)
-        }
-        return String(format: "%02d:%02d", 秒 / 60, 秒 % 60)
-    }
 }
 
 func 高亮(_ 正文: String, 搜索: String, 定位: Bool = false) -> AttributedString {
@@ -1055,6 +969,8 @@ private struct 关键事项行: View {
                 Toggle(事项.正文, isOn: $已确认)
                     .toggleStyle(.checkbox)
                     .labelsHidden()
+                    .focusable()
+                    .focused(焦点, equals: .事项(事项.id))
                     .frame(height: 21)
                 Text(事项.正文)
                     .font(.custom("PingFang SC", fixedSize: 14))
