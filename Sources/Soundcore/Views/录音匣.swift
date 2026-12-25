@@ -795,15 +795,16 @@ struct 录音匣: View {
 
     private func 录音表格行(_ 录音: 本机录音库.条目, 状态: 范围, 列宽: 表格列宽, 末行: Bool) -> some View {
         let 已选 = 返回焦点 == .录音(录音.id)
+        let 高亮 = 已选 || 焦点 == .录音(录音.id) || 悬停录音 == 录音.id
         let 时刻 = 录音.录制时间?.formatted(.verbatim(
             "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
             locale: Locale(identifier: "en_US_POSIX"), timeZone: 录音匣控制器.录音列表时区,
             calendar: Calendar(identifier: .gregorian)
         ))
-        return 表格行(列宽) {
-            Button {
-                从列表打开(录音)
-            } label: {
+        return Button {
+            从列表打开(录音)
+        } label: {
+            表格行(列宽) {
                 HStack(spacing: 10) {
                     界面图标.波形.图像(16)
                         .foregroundStyle(强调色)
@@ -816,26 +817,35 @@ struct 录音匣: View {
                     }
                     .lineLimit(1)
                 }
-                .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
-                .contentShape(Rectangle())
+            } 标签列: {
+                let 标签 = 录音搜索框.录音标签(录音.id, 整理: 整理)
+                Text(标签.isEmpty ? "—" : 标签.joined(separator: " · "))
+                    .font(字体(11)).foregroundStyle(次要色).lineLimit(1)
+            } 状态列: {
+                状态栏(录音, 状态: 状态)
+            } 时长列: {
+                Text(时长(录音)).font(字体(11)).foregroundStyle(次要色).monospacedDigit().lineLimit(1)
+            } 操作列: {
+                Color.clear.frame(height: 0).accessibilityHidden(true)
             }
-            .buttonStyle(.plain)
-            .focusable()
-            .focused($焦点, equals: .录音(录音.id))
-            .accessibilityAddTraits(已选 ? .isSelected : [])
-        } 标签列: {
-            let 标签 = 录音搜索框.录音标签(录音.id, 整理: 整理)
-            Text(标签.isEmpty ? "—" : 标签.joined(separator: " · "))
-                .font(字体(11)).foregroundStyle(次要色).lineLimit(1)
-        } 状态列: {
-            状态栏(录音, 状态: 状态)
-        } 时长列: {
-            Text(时长(录音)).font(字体(11)).foregroundStyle(次要色).monospacedDigit().lineLimit(1)
-        } 操作列: {
-            行操作(录音, 状态: 状态)
+            .frame(minHeight: 54)
+            .contentShape(Rectangle())
         }
-        .frame(minHeight: 54)
-        .background(已选 || 悬停录音 == 录音.id ? 选中行色 : 工作台配色.控件,
+        .buttonStyle(.plain)
+        .focusable()
+        .focused($焦点, equals: .录音(录音.id))
+        .focusEffectDisabled()
+        .onKeyPress(.space) {
+            从列表打开(录音)
+            return .handled
+        }
+        .accessibilityAddTraits(已选 ? .isSelected : [])
+        .overlay(alignment: .trailing) {
+            行操作(录音, 状态: 状态)
+                .frame(width: 列宽.操作, alignment: .leading)
+                .padding(.trailing, 13)
+        }
+        .background(高亮 ? 选中行色 : 工作台配色.控件,
                     in: .rect(bottomLeadingRadius: 末行 ? 12 : 0, bottomTrailingRadius: 末行 ? 12 : 0))
         .overlay {
             UnevenRoundedRectangle(bottomLeadingRadius: 末行 ? 12 : 0, bottomTrailingRadius: 末行 ? 12 : 0)
