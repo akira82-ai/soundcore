@@ -95,6 +95,7 @@ window.renderSummary = async (markdown, readOnly) => {
     await Promise.all(editors.map(editor => editor.destroy()));
     editors = [];
     article.replaceChildren();
+    article.classList.add('summary-document');
     const blocks = splitDocument(markdown);
     let ready = false;
     for (const [index, block] of blocks.entries()) {
@@ -127,10 +128,20 @@ window.renderSummary = async (markdown, readOnly) => {
         article.append(root);
         const editor = window.makeSummaryEditor(root, block.text);
         editors.push(editor);
-        editor.on(listener => listener.markdownUpdated((_, updated) => {
-            if (!ready || readOnly) return;
+        let composing = false;
+        let compositionChanged = false;
+        function publish(updated) {
+            if (updated === block.text) return;
             block.text = updated;
             send('edit', blocks.map(part => part.text.trim()).filter(Boolean).join('\n\n'));
+        }
+        editor.on(listener => listener.markdownUpdated((_, updated) => {
+            if (!ready || readOnly) return;
+            if (composing) {
+                compositionChanged = true;
+                return;
+            }
+            publish(updated);
         }));
         await editor.create();
         editor.setReadonly(readOnly);
@@ -138,6 +149,16 @@ window.renderSummary = async (markdown, readOnly) => {
         surface.setAttribute('aria-label', blocks.length === 1 ? '摘要正文' : `摘要正文第 ${index + 1} 部分`);
         if (!readOnly) {
             if (blocks.length === 1) surface.dataset.placeholder = '输入摘要，自动保存';
+            surface.addEventListener('compositionstart', () => { composing = true; });
+            surface.addEventListener('compositionend', () => {
+                composing = false;
+                if (!compositionChanged) return;
+                compositionChanged = false;
+                // 让 WebKit 和 ProseMirror 先处理本次输入，再读取确认后的正文。
+                setTimeout(() => {
+                    if (surface.isConnected && !composing) publish(editor.getMarkdown());
+                });
+            });
             surface.addEventListener('blur', () => send('blur', null));
         }
     }

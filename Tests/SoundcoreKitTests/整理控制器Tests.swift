@@ -104,7 +104,10 @@ import Testing
     let 稿 = 转录控制器.文字稿(采样率: 1, 段落列表: [.init(开始帧: 0, 结束帧: 1, 文字: "旧原话")])
     try JSONEncoder().encode(稿).write(to: 稿目录.appendingPathComponent("1.json"))
     let 转录 = try 转录控制器(目录: 稿目录)
-    let 整理 = try 整理控制器(目录: 整理目录) { 正文, _ in .init(摘要: 正文, 待办列表: []) }
+    let 整理 = try 整理控制器(目录: 整理目录) { 正文, _ in
+        if 正文 == "失败请求" { throw 整理错误("生成失败") }
+        return .init(摘要: 正文, 待办列表: [])
+    }
     let 键 = 整理控制器.键(1, .摘要)
     try 整理.保存摘要("首份手写摘要\n\n周五确认", 编号: 1, 稿: 稿)
     try 整理.保存摘要("无文字稿也能手写", 编号: 2, 稿: nil)
@@ -122,13 +125,43 @@ import Testing
     await 整理.生成(键, 转录: 转录)
     #expect(整理.草稿列表[键]?.内容.摘要 == "新版原话")
     #expect(整理.结果列表[1]?.摘要 == "首份手写摘要\n\n周五确认")
+    try 整理.保存摘要("生成期间手改", 编号: 1, 稿: 当前稿)
     整理.保留(键, 稿: 当前稿)
     #expect(!整理.已过期(键, 当前稿))
-    #expect(整理.结果列表[1]?.摘要 == "首份手写摘要\n\n周五确认")
+    #expect(整理.结果列表[1]?.摘要 == "生成期间手改")
+
     await 整理.生成(键, 转录: 转录)
-    整理.确认(键, 稿: 当前稿)
-    #expect(整理.结果列表[1]?.摘要 == "新版原话")
+    try 转录.编辑(编号: 1, 段落: 0, 文字: "再次修改原话")
+    let 最新稿 = 转录.文字稿列表[1]
+    整理.确认(键, 稿: 最新稿)
+    #expect(整理.草稿列表[键] == nil)
+    #expect(整理.结果列表[1]?.摘要 == "生成期间手改")
+    #expect(整理.错误[键] != nil)
+
+    await 整理.生成(键, 转录: 转录)
+    let 结果文件 = 整理目录.appendingPathComponent("1.json")
+    let 原结果文件 = 目录.appendingPathComponent("原摘要.json")
+    try FileManager.default.moveItem(at: 结果文件, to: 原结果文件)
+    try FileManager.default.createDirectory(at: 结果文件, withIntermediateDirectories: false)
+    整理.确认(键, 稿: 最新稿)
+    #expect(整理.草稿列表[键]?.内容.摘要 == "再次修改原话")
+    #expect(整理.结果列表[1]?.摘要 == "生成期间手改")
+    #expect(整理.错误[键] != nil)
+    try FileManager.default.removeItem(at: 结果文件)
+    try FileManager.default.moveItem(at: 原结果文件, to: 结果文件)
+
+    整理.确认(键, 稿: 最新稿)
+    #expect(整理.结果列表[1]?.摘要 == "再次修改原话")
+    #expect(整理.错误[键] == nil)
     #expect(整理.标签(键) == ["试点"])
+
+    try 转录.编辑(编号: 1, 段落: 0, 文字: "失败请求")
+    await 整理.生成(键, 转录: 转录)
+    #expect(整理.错误[键] == "生成失败")
+    #expect(整理.草稿列表[键] == nil)
+    let 替换后重开 = try 整理控制器(目录: 整理目录)
+    #expect(替换后重开.结果列表[1]?.摘要 == "再次修改原话")
+    #expect(替换后重开.标签(键) == ["试点"])
 }
 
 @Test @MainActor func 标题候选按录音隔离，取消后可重试，失败保留在原录音() async throws {

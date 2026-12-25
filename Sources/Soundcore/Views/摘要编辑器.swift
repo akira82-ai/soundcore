@@ -91,6 +91,7 @@ private struct 文稿网页: NSViewRepresentable {
         let 网页: WKWebView
         if 实际大小 == nil {
             网页 = 摘要网页(frame: .zero, configuration: 配置)
+            网页.focusRingType = .none
         } else {
             网页 = WKWebView(frame: .zero, configuration: 配置)
         }
