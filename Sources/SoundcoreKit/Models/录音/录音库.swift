@@ -66,6 +66,44 @@ public final class 本机录音库: 录音库 {
         case 回收站, 清理中, 已清理
     }
 
+    package struct 回听进度: Codable, Equatable {
+        package struct 音频标识: Codable, Equatable {
+            let 文件系统: UInt64
+            let 节点: UInt64
+            let 大小: UInt64
+            let 修改时间: Date
+
+            package init?(文件: URL) {
+                guard let 属性 = try? FileManager.default.attributesOfItem(atPath: 文件.path),
+                      属性[.type] as? FileAttributeType == .typeRegular,
+                      let 文件系统 = 属性[.systemNumber] as? NSNumber,
+                      let 节点 = 属性[.systemFileNumber] as? NSNumber,
+                      let 大小 = 属性[.size] as? NSNumber,
+                      let 修改时间 = 属性[.modificationDate] as? Date else { return nil }
+                self.文件系统 = 文件系统.uint64Value
+                self.节点 = 节点.uint64Value
+                self.大小 = 大小.uint64Value
+                self.修改时间 = 修改时间
+            }
+        }
+
+        package let 位置: TimeInterval
+        package let 时长: TimeInterval
+        package let 播放时间: Date
+        package let 音频: 音频标识
+
+        package init(位置: TimeInterval, 时长: TimeInterval, 播放时间: Date, 音频: 音频标识) {
+            self.位置 = 位置
+            self.时长 = 时长
+            self.播放时间 = 播放时间
+            self.音频 = 音频
+        }
+
+        package var 可续播: Bool {
+            位置.isFinite && 时长.isFinite && 位置 > 0 && 位置 < 时长
+        }
+    }
+
     /// 编号、时长、标记。索引里一条录音一行。
     public struct 条目: Codable, Equatable, Identifiable {
         public var id: UInt32 { 编号 }
@@ -77,6 +115,7 @@ public final class 本机录音库: 录音库 {
         public fileprivate(set) var 删除: 删除状态? = nil
         fileprivate var 自定义标题: String? = nil
         fileprivate var 缺少音频: Bool? = nil
+        fileprivate(set) package var 回听进度: 本机录音库.回听进度? = nil
 
         public var 录制时间: Date? { 开始时间 ?? RemoteFile(id: 编号, durationMs: 0).startDate }
 
@@ -149,6 +188,18 @@ public final class 本机录音库: 录音库 {
         guard 新索引 != 索引 else { return }
         try 存索引(新索引)
         索引 = 新索引
+    }
+
+    func 保存回听进度(_ 进度: 回听进度, 编号: UInt32) throws {
+        guard !恢复锁定, let 条目 = 找条目(编号), 条目.删除 != .清理中, 条目.删除 != .已清理,
+              进度.音频 == 回听进度.音频标识(文件: 回听文件(编号: 编号)) else { return }
+        if let 原进度 = 条目.回听进度, 原进度.音频 == 进度.音频, 原进度.播放时间 >= 进度.播放时间 { return }
+        try 更新条目(编号) { $0.回听进度 = 进度 }
+    }
+
+    func 清除回听进度(_ 预期: 回听进度, 编号: UInt32) throws {
+        guard !恢复锁定, 找条目(编号)?.回听进度 == 预期 else { return }
+        try 更新条目(编号) { $0.回听进度 = nil }
     }
 
     public func 设置加星(_ 已加星: Bool, 编号: UInt32) throws {

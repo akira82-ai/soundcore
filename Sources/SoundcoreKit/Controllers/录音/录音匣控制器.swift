@@ -25,6 +25,28 @@ public final class 录音匣控制器 {
         }
     }
 
+    package func 最近回听(_ 列表: [本机录音库.条目])
+        -> (录音: 本机录音库.条目, 进度: 本机录音库.回听进度)? {
+        let 候选 = 列表.compactMap { 录音 -> (录音: 本机录音库.条目, 进度: 本机录音库.回听进度)? in
+            guard 录音.删除 == nil, let 进度 = 录音.回听进度, 进度.可续播 else { return nil }
+            return (录音, 进度)
+        }
+        return 候选.sorted {
+            if $0.进度.播放时间 != $1.进度.播放时间 { return $0.进度.播放时间 > $1.进度.播放时间 }
+            return $0.录音.编号 > $1.录音.编号
+        }.first {
+            $0.进度.音频 == 本机录音库.回听进度.音频标识(文件: 回听文件(编号: $0.录音.编号))
+        }
+    }
+
+    package func 保存回听进度(_ 进度: 本机录音库.回听进度, 编号: UInt32) throws {
+        try 录音库.保存回听进度(进度, 编号: 编号)
+    }
+
+    package func 清除回听进度(_ 预期: 本机录音库.回听进度, 编号: UInt32) throws {
+        try 录音库.清除回听进度(预期, 编号: 编号)
+    }
+
     public var 总数: Int { 录音库.列表.count }
 
     public static let 录音列表时区 = TimeZone(identifier: "Asia/Shanghai")!

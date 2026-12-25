@@ -229,3 +229,38 @@ private func 用完就删(_ 目录: URL) {
     #expect(!FileManager.default.fileExists(atPath: 清理后.回听文件(编号: 编号).path))
     #expect(!FileManager.default.fileExists(atPath: 目录.appendingPathComponent("\(编号).ogg").path))
 }
+
+@Test @MainActor func 最近回听按实播时间跨重启恢复并跳过已结束或失效音频() async throws {
+    let 目录 = try 临时录音目录()
+    defer { 用完就删(目录) }
+    let 库 = try 本机录音库(目录: 目录)
+    let 控制器 = 录音匣控制器(录音库: 库)
+
+    for id: UInt32 in [1, 2, 3] {
+        try await 库.收下(.init(编号: id, 开始时间: nil, 时长: 0.06, 标记: [], 音频: 真包.取(3).reduce(Data(), +)))
+    }
+    #expect(控制器.最近回听(控制器.所有录音) == nil)
+
+    let 音频A = try #require(本机录音库.回听进度.音频标识(文件: 控制器.回听文件(编号: 1)))
+    let 音频B = try #require(本机录音库.回听进度.音频标识(文件: 控制器.回听文件(编号: 2)))
+    let A = 本机录音库.回听进度(位置: 0.02, 时长: 0.06, 播放时间: .init(timeIntervalSince1970: 1), 音频: 音频A)
+    let B = 本机录音库.回听进度(位置: 0.04, 时长: 0.06, 播放时间: .init(timeIntervalSince1970: 2), 音频: 音频B)
+    try 控制器.保存回听进度(A, 编号: 1)
+    try 控制器.保存回听进度(B, 编号: 2)
+
+    let 重开 = 录音匣控制器(录音库: try 本机录音库(目录: 目录))
+    #expect(重开.最近回听(重开.所有录音)?.录音.编号 == 2)
+    #expect(重开.最近回听(重开.所有录音)?.进度 == B)
+    try 重开.移入回收站([2])
+    #expect(重开.最近回听(重开.所有录音)?.录音.编号 == 1)
+    try 重开.恢复([2])
+    #expect(重开.最近回听(重开.所有录音)?.录音.编号 == 2)
+
+    let B已听完 = 本机录音库.回听进度(位置: 0.06, 时长: 0.06, 播放时间: .init(timeIntervalSince1970: 3), 音频: 音频B)
+    try 重开.保存回听进度(B已听完, 编号: 2)
+    try 重开.保存回听进度(B, 编号: 2)
+    #expect(重开.最近回听(重开.所有录音)?.录音.编号 == 1)
+
+    try Data("音频文件已被替换".utf8).write(to: 控制器.回听文件(编号: 1), options: .atomic)
+    #expect(重开.最近回听(重开.所有录音) == nil)
+}

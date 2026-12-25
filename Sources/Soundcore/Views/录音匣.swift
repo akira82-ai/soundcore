@@ -72,6 +72,7 @@ struct 录音匣: View {
     @State private var 定位序号 = 0
     @State private var 选中: UInt32?
     @State private var 回听记录 = 回听位置记录()
+    @State private var 继续回听进度: 本机录音库.回听进度?
     private enum 列表焦点: Hashable {
         case 标题, 返回, 移入回收站, 录音(UInt32), 标签结果(整理控制器.键)
     }
@@ -673,6 +674,10 @@ struct 录音匣: View {
                     }
                     if 标签结果.isEmpty { 空列表("没有关联内容") }
                 } else {
+                    if 当前范围 == .全部, 当前标签 == nil, let 回听 = 控制器.最近回听(列表) {
+                        继续回听卡片(回听.录音, 进度: 回听.进度, 宽表: 宽表)
+                            .padding(.bottom, 21)
+                    }
                     if 显示排序 {
                         列表工具栏(状态计数: 计数, 总数: 状态.count)
                             .padding(.bottom, 10)
@@ -722,6 +727,71 @@ struct 录音匣: View {
                     .padding(.horizontal, 边距)
             }
         }
+    }
+
+    private func 继续回听卡片(_ 录音: 本机录音库.条目, 进度: 本机录音库.回听进度, 宽表: Bool) -> some View {
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("继续回听")
+                    .font(字体(12, .semibold))
+                    .foregroundStyle(次要色)
+                Text(录音.标题)
+                    .font(字体(宽表 ? 25 : 18, .bold))
+                    .lineLimit(2)
+                    .help(录音.标题)
+                Text("\(回听时间(进度.位置, 总时长: 进度.位置)) / \(回听时间(进度.时长, 总时长: 进度.时长))")
+                    .font(字体(12).monospacedDigit())
+                    .foregroundStyle(次要色)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                从列表打开(录音)
+                继续回听进度 = 进度
+            } label: {
+                HStack(spacing: 6) {
+                    界面图标.播放.图像(12).accessibilityHidden(true)
+                    Text("回听")
+                }
+                .font(字体(13, .semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .foregroundStyle(工作台配色.强调前景)
+                .background(强调色, in: RoundedRectangle(cornerRadius: 8))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("回听")
+            .accessibilityHint("从上次播放的位置继续")
+        }
+        .padding(.horizontal, 宽表 ? 22 : 13)
+        .padding(.vertical, 宽表 ? 20 : 13)
+        .frame(minHeight: 宽表 ? 132 : 110)
+        .background { 回听装饰波形 }
+        .background(选中行色, in: RoundedRectangle(cornerRadius: 15))
+    }
+
+    private var 回听装饰波形: some View {
+        Canvas { 绘制, 尺寸 in
+            let 起点 = 尺寸.width * 0.37
+            let 间隔 = (尺寸.width - 起点) / 46
+            let 宽: CGFloat = min(5, 间隔 * 0.62)
+            let 亮色 = Color(red: 140.0 / 255, green: 158.0 / 255, blue: 233.0 / 255)
+            let 暗色 = Color(red: 113.0 / 255, green: 133.0 / 255, blue: 205.0 / 255)
+            for 索引 in 0..<46 {
+                let 振幅 = (索引 * 29 + 索引 * 索引 * 7) % 61
+                let 高 = CGFloat(10 + 振幅) * 0.7
+                let 左 = 起点 + CGFloat(索引) * 间隔
+                let 矩形 = CGRect(x: 左, y: (尺寸.height - 高) / 2, width: 宽, height: 高)
+                let 颜色 = 索引 < 23 ? 亮色 : 暗色
+                绘制.fill(Path(roundedRect: 矩形, cornerRadius: 宽 / 2), with: .color(颜色.opacity(0.42)))
+            }
+        }
+        .mask {
+            LinearGradient(stops: [.init(color: .clear, location: 0.37), .init(color: .black, location: 0.49),
+                                   .init(color: .black, location: 0.86), .init(color: .clear, location: 1)],
+                           startPoint: .leading, endPoint: .trailing)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func 列表条数(标签结果: [整理控制器.键]?, 录音数: Int, 待转录: Int) -> String {
@@ -997,6 +1067,7 @@ struct 录音匣: View {
     }
 
     private func 打开录音(_ 录音: 本机录音库.条目) {
+        继续回听进度 = nil
         选中 = 录音.id
         详情命中 = nil
     }
@@ -1008,6 +1079,7 @@ struct 录音匣: View {
             返回焦点 = nil
         }
         选中结果 = nil
+        继续回听进度 = nil
         选中 = 结果.编号
         从搜索打开 = true
         定位序号 += 1
@@ -1022,6 +1094,7 @@ struct 录音匣: View {
             if 从搜索打开 && 返回焦点 == nil { 搜索入口聚焦 = true }
         }
         选中 = nil
+        继续回听进度 = nil
         选中结果 = nil
         详情命中 = nil
         从搜索打开 = false
@@ -1127,7 +1200,8 @@ struct 录音匣: View {
                     标签入口已消失: { 范围标题聚焦 = true },
                     命中帧: 定位?.命中.帧, 命中页: 定位?.命中.页面, 命中事项: 定位?.命中.事项,
                     搜索定位序号: 定位?.序号,
-                    备份: 备份, 库版本: 备份.库版本, 位置记录: 回听记录
+                    备份: 备份, 库版本: 备份.库版本, 位置记录: 回听记录, 录音匣控制: 控制器,
+                    继续回听: 继续回听进度, 显示回听错误: { 错误 = $0 }
                 )
                 .id([Int(条目.编号), 备份.库版本])
             }

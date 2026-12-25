@@ -92,6 +92,11 @@ struct 录音回听: View {
     let 备份: 备份控制器
     let 库版本: Int
     let 位置记录: 回听位置记录
+    let 录音匣控制: 录音匣控制器
+    let 继续回听: 本机录音库.回听进度?
+    let 显示回听错误: (String) -> Void
+    @State private var 实播音频: 本机录音库.回听进度.音频标识?
+    @State private var 已保存回听时间: Date?
     @State private var 详情标识 = UUID()
     @State private var 显示转录设置 = false
     @State private var 当前段落帧: Int64?
@@ -187,13 +192,13 @@ struct 录音回听: View {
                   可定位文字稿: 转录.文字稿列表[编号]?.有文字 == true,
                   定位文字稿: { 定位文字稿(回听.当前位置) })
         }
-        .onAppear {
-            let 位置 = 位置记录.进入(编号, 库版本: 库版本, 详情标识: 详情标识)
-            回听.打开(文件)
-            if 命中帧 == nil { 回听.定位(位置) }
-            if let 初始整理页 { 当前页签 = 初始整理页 == .摘要 ? .摘要 : .待办 }
-            else if 整理.结果列表[编号]?.摘要 != nil { 当前页签 = .摘要 }
-            定位命中()
+        .onAppear { 准备回听() }
+        .onChange(of: 回听.正在播放) { _, 播放中 in
+            if !播放中 { 保存实播进度() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            回听.暂停()
+            保存实播进度()
         }
         .onChange(of: 备份.恢复锁定) { _, 锁定 in
             if 锁定 { 回听.暂停() }
@@ -230,11 +235,48 @@ struct 录音回听: View {
             自动保存摘要()
             保存事项正文()
             回听.暂停()
+            保存实播进度()
             if 库版本 == 备份.库版本, 回听.已就绪 {
                 位置记录.离开(详情标识, 位置: 回听.位置)
             }
         }
         .task(id: 回听.正在播放) { await 回听.更新播放进度() }
+    }
+
+    private func 准备回听() {
+        let 本次位置 = 位置记录.进入(编号, 库版本: 库版本, 详情标识: 详情标识)
+        实播音频 = .init(文件: 文件)
+        回听.打开(文件)
+        if let 继续回听 {
+            当前页签 = .文字稿
+            if 继续回听.音频 == 实播音频, 回听.已就绪, 继续回听.位置 < 回听.时长 {
+                回听.定位(继续回听.位置)
+                定位文字稿(回听.位置)
+                回听.切换播放()
+                if 回听.正在播放 { return }
+            } else if 回听.已就绪 {
+                显示回听错误("录音音频已变化，上次进度已失效。")
+            }
+            do { try 录音匣控制.清除回听进度(继续回听, 编号: 编号) }
+            catch { 显示回听错误("清除回听进度失败：\(error.localizedDescription)") }
+            return
+        }
+        if 命中帧 == nil { 回听.定位(本次位置) }
+        if let 初始整理页 { 当前页签 = 初始整理页 == .摘要 ? .摘要 : .待办 }
+        else if 整理.结果列表[编号]?.摘要 != nil { 当前页签 = .摘要 }
+        定位命中()
+    }
+
+    private func 保存实播进度() {
+        guard 库版本 == 备份.库版本, !备份.恢复锁定, let 实播音频,
+              回听.已就绪, let 实播 = 回听.实际播放, 实播.时间 != 已保存回听时间 else { return }
+        let 进度 = 本机录音库.回听进度(位置: 实播.位置, 时长: 回听.时长, 播放时间: 实播.时间, 音频: 实播音频)
+        do {
+            try 录音匣控制.保存回听进度(进度, 编号: 编号)
+            已保存回听时间 = 实播.时间
+        } catch {
+            显示回听错误("保存回听进度失败：\(error.localizedDescription)")
+        }
     }
 
     @ViewBuilder

@@ -8,6 +8,8 @@ public final class 回听控制器 {
     public private(set) var 正在播放 = false
     public private(set) var 位置: TimeInterval = 0
     public private(set) var 错误: String?
+    package private(set) var 实际播放: (位置: TimeInterval, 时间: Date)?
+    private var 上次实播位置: TimeInterval = 0
 
     public init() {}
 
@@ -21,6 +23,7 @@ public final class 回听控制器 {
     public func 暂停() {
         guard let 播放器, 正在播放 else { return }
         位置 = 当前位置
+        记录实播(位置)
         播放器.pause()
         正在播放 = false
     }
@@ -36,10 +39,14 @@ public final class 回听控制器 {
             do { try await Task.sleep(for: .milliseconds(100)) }
             catch { return }
             guard !Task.isCancelled, 正在播放 else { return }
-            if 播放器.isPlaying { 位置 = 播放器.currentTime }
+            if 播放器.isPlaying {
+                位置 = 播放器.currentTime
+                记录实播(位置)
+            }
         }
         guard !Task.isCancelled, 正在播放 else { return }
         位置 = 时长
+        记录实播(位置)
         正在播放 = false
     }
 
@@ -67,6 +74,7 @@ public final class 回听控制器 {
             暂停()
         } else {
             if 位置 >= 时长 { 定位(0) }
+            上次实播位置 = 位置
             正在播放 = 播放器.play()
             if !正在播放 {
                 self.播放器 = nil
@@ -77,7 +85,15 @@ public final class 回听控制器 {
 
     public func 定位(_ 秒数: TimeInterval) {
         guard let 播放器, 秒数.isFinite else { return }
+        if 正在播放 { 记录实播(当前位置) }
         位置 = min(max(0, 秒数), 时长)
         播放器.currentTime = 位置
+        上次实播位置 = 位置
+    }
+
+    private func 记录实播(_ 新位置: TimeInterval) {
+        guard 新位置 > 上次实播位置 else { return }
+        上次实播位置 = 新位置
+        实际播放 = (新位置, .now)
     }
 }
