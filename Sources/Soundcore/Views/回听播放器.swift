@@ -21,6 +21,8 @@ struct 回听播放器: View {
     let 标记: [TimeInterval]
     let 边距: CGFloat
     let 提交定位: (TimeInterval) -> Void
+    let 可定位文字稿: Bool
+    let 定位文字稿: () -> Void
 
     @State private var 波形展开 = false
     @State private var 波形: 波形状态 = .未读取
@@ -42,8 +44,10 @@ struct 回听播放器: View {
                     播放按钮
                     进度与标记.frame(minWidth: 120)
                     时间显示
+                    文字稿按钮
                     波形按钮
                 }
+                .frame(minHeight: 48)
                 VStack(alignment: .trailing, spacing: 5) {
                     HStack(spacing: 10) {
                         播放按钮
@@ -51,6 +55,7 @@ struct 回听播放器: View {
                     }
                     HStack(spacing: 10) {
                         时间显示
+                        文字稿按钮
                         波形按钮
                     }
                 }
@@ -71,12 +76,26 @@ struct 回听播放器: View {
         } label: {
             (回听.正在播放 ? 界面图标.暂停 : .播放).图像(17)
                 .foregroundStyle(工作台配色.强调前景)
-                .frame(width: 34, height: 34)
+                .frame(width: 38, height: 38)
                 .background(工作台配色.强调, in: Circle())
         }
         .buttonStyle(.plain)
         .help(回听.正在播放 ? "暂停" : "播放")
         .accessibilityLabel(回听.正在播放 ? "暂停" : "播放")
+    }
+
+    private var 文字稿按钮: some View {
+        Button(action: 定位文字稿) {
+            界面图标.待整理.图像(16)
+                .frame(width: 30, height: 28)
+                .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(工作台配色.边线) }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("在文字稿中定位")
+        .help("在文字稿中定位")
+        .disabled(!可定位文字稿)
+        .opacity(可定位文字稿 || !回听.已就绪 ? 1 : 0.5)
     }
 
     private var 波形按钮: some View {
@@ -132,8 +151,8 @@ struct 回听播放器: View {
                         .offset(x: 轨道留白 + 宽度 * 播放比例 - 1)
                 }
                 .background(Self.波形底色)
-                .clipShape(RoundedRectangle(cornerRadius: 5))
-                .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(工作台配色.边线).allowsHitTesting(false) }
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(工作台配色.边线).allowsHitTesting(false) }
                 HStack {
                     ForEach(0...4, id: \.self) { 索引 in
                         if 索引 > 0 { Spacer(minLength: 4) }
@@ -237,13 +256,17 @@ struct 回听播放器: View {
     }
 
     private var 时间显示: some View {
-        Text("\(时间(显示位置)) / \(时间(时长))")
+        let 总时长 = 时间(时长)
+        return ZStack(alignment: .trailing) {
+            Text("\(总时长) / \(总时长)").hidden().accessibilityHidden(true)
+            Text("\(时间(显示位置)) / \(总时长)")
+        }
             .font(.system(size: 11, design: .monospaced))
             .foregroundStyle(工作台配色.次要文字)
             .fixedSize()
     }
 
-    private func 时间(_ 秒数: TimeInterval) -> String { 回听时间(秒数, 总时长: 时长) }
+    private func 时间(_ 秒数: TimeInterval) -> String { 回听时间(秒数, 总时长: 秒数) }
 }
 
 func 回听时间(_ 秒数: TimeInterval, 总时长: TimeInterval) -> String {

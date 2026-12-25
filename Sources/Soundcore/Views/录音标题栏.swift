@@ -14,6 +14,7 @@ struct 录音标题栏: View {
     @State private var 草稿: String?
     @State private var 保存错误: String?
     @State private var 退出编辑序号 = 0
+    @State private var 标题单行 = true
     @Environment(\.accessibilityReduceMotion) private var 减少动态效果
 
     private static let 状态条底色 = Color(red: 248 / 255, green: 250 / 255, blue: 253 / 255)
@@ -36,11 +37,16 @@ struct 录音标题栏: View {
     }
 
     var body: some View {
+        let 单行高度 = 录音标题输入框.单行高度
         VStack(alignment: .leading, spacing: 6) {
             let 布局 = 窄详情 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                 : AnyLayout(HStackLayout(alignment: .bottom, spacing: 14))
             布局 {
-                输入框.frame(maxWidth: 486, alignment: .leading)
+                输入框
+                    .onGeometryChange(for: Bool.self) { 几何 in
+                        几何.size.height <= 单行高度 + 1
+                    } action: { 标题单行 = $0 }
+                    .frame(maxWidth: 486, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if 窄详情 {
                     HStack(spacing: 8) {
@@ -54,7 +60,7 @@ struct 录音标题栏: View {
                     }
                     .fixedSize()
                     // 标题是 AppKit 输入框，需补偿两种字体在末行下方保留的空间差。
-                    .padding(.bottom, Self.同排元信息底部留白)
+                    .padding(.bottom, max(0, Self.同排元信息底部留白 - (标题单行 ? 1.5 : 0)))
                 }
             }
             if let 保存错误 { 异常提示("标题保存失败 · \(保存错误)") }
@@ -258,6 +264,12 @@ struct 录音标题栏: View {
 
 private struct 录音标题输入框: NSViewRepresentable {
     static let 标题字体 = NSFont(name: "PingFangSC-Semibold", size: 27) ?? .boldSystemFont(ofSize: 27)
+    static let 单行高度 = 测量高度("输入标题", 宽度: 486, 字体: 标题字体)
+    private static let 换行样式: NSParagraphStyle = {
+        let 样式 = NSMutableParagraphStyle()
+        样式.lineBreakMode = .byWordWrapping
+        return 样式
+    }()
     @Binding var 输入: String
     let 退出编辑序号: Int
     let 提交: (String, Bool) -> Void
@@ -305,6 +317,15 @@ private struct 录音标题输入框: NSViewRepresentable {
         return CGSize(width: 宽度, height: context.coordinator.测量高度(文字, 宽度: 宽度, 字体: 字体))
     }
 
+    private static func 测量高度(_ 文字: String, 宽度: CGFloat, 字体: NSFont) -> CGFloat {
+        let 文字高度 = (文字 as NSString).boundingRect(
+            with: CGSize(width: max(1, 宽度 - 4), height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: 字体, .paragraphStyle: 换行样式]
+        ).height
+        return max(34, ceil(文字高度) + 4)
+    }
+
     func makeCoordinator() -> 协调器 { 协调器(self) }
 
     static func dismantleNSView(_ 输入框: NSTextField, coordinator: 协调器) {
@@ -322,11 +343,6 @@ private struct 录音标题输入框: NSViewRepresentable {
         private var 测量文字 = ""
         private var 测量字体: NSFont?
         private var 标题高度: [CGFloat: CGFloat] = [:]
-        private let 换行样式: NSParagraphStyle = {
-            let 样式 = NSMutableParagraphStyle()
-            样式.lineBreakMode = .byWordWrapping
-            return 样式
-        }()
 
         init(_ 视图: 录音标题输入框) { self.视图 = 视图 }
 
@@ -338,12 +354,7 @@ private struct 录音标题输入框: NSViewRepresentable {
             }
             if let 高度 = 标题高度[宽度] { return 高度 }
 
-            let 文字高度 = (文字 as NSString).boundingRect(
-                with: CGSize(width: max(1, 宽度 - 4), height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: 字体, .paragraphStyle: 换行样式]
-            ).height
-            let 高度 = max(34, ceil(文字高度) + 4)
+            let 高度 = 录音标题输入框.测量高度(文字, 宽度: 宽度, 字体: 字体)
             // 拖动时可重复请求同一宽度；限制长期累积的尺寸数量。
             if 标题高度.count >= 512 { 标题高度.removeAll(keepingCapacity: true) }
             标题高度[宽度] = 高度

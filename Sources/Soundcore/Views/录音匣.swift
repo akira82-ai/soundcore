@@ -71,6 +71,7 @@ struct 录音匣: View {
     @State private var 悬停录音: UInt32?
     @State private var 定位序号 = 0
     @State private var 选中: UInt32?
+    @State private var 回听记录 = 回听位置记录()
     private enum 列表焦点: Hashable {
         case 标题, 返回, 移入回收站, 录音(UInt32), 标签结果(整理控制器.键)
     }
@@ -209,6 +210,7 @@ struct 录音匣: View {
             }
         }
         .onChange(of: 备份.库版本) { _, _ in
+            回听记录.清除()
             当前范围 = .全部
             当前标签 = nil
             选中结果 = nil
@@ -1098,6 +1100,8 @@ struct 录音匣: View {
                 }
                 .padding(边距)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .id(条目.编号)
+                .onAppear { 回听记录.清除() }
             } else {
                 let 定位 = 详情命中.flatMap { $0.命中.编号 == 条目.编号 ? $0 : nil }
                 let 详情时长 = 回听时间(条目.时长, 总时长: 条目.时长)
@@ -1122,7 +1126,7 @@ struct 录音匣: View {
                     标签入口已消失: { 范围标题聚焦 = true },
                     命中帧: 定位?.命中.帧, 命中页: 定位?.命中.页面, 命中事项: 定位?.命中.事项,
                     搜索定位序号: 定位?.序号,
-                    备份: 备份, 库版本: 备份.库版本
+                    备份: 备份, 库版本: 备份.库版本, 位置记录: 回听记录
                 )
                 .id([Int(条目.编号), 备份.库版本])
             }

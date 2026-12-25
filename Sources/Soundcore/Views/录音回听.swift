@@ -6,6 +6,34 @@ private enum 关键事项焦点: Hashable {
     case 页签(String), 事项(UUID), 删除(UUID)
 }
 
+@MainActor
+final class 回听位置记录 {
+    private var 最近录音: UInt32?
+    private var 库版本: Int?
+    private var 详情标识: UUID?
+    private var 位置: TimeInterval = 0
+
+    func 进入(_ 录音: UInt32, 库版本: Int, 详情标识: UUID) -> TimeInterval {
+        if 最近录音 != 录音 || self.库版本 != 库版本 { 位置 = 0 }
+        最近录音 = 录音
+        self.库版本 = 库版本
+        self.详情标识 = 详情标识
+        return 位置
+    }
+
+    func 离开(_ 详情标识: UUID, 位置: TimeInterval) {
+        guard self.详情标识 == 详情标识 else { return }
+        self.位置 = 位置
+        self.详情标识 = nil
+    }
+
+    func 清除() {
+        最近录音 = nil
+        详情标识 = nil
+        位置 = 0
+    }
+}
+
 struct 录音回听: View {
     private enum 页签: String, CaseIterable {
         case 摘要
@@ -53,6 +81,8 @@ struct 录音回听: View {
     let 搜索定位序号: Int?
     let 备份: 备份控制器
     let 库版本: Int
+    let 位置记录: 回听位置记录
+    @State private var 详情标识 = UUID()
     @State private var 显示转录设置 = false
     @State private var 当前段落帧: Int64?
     @State private var 播放条定位序号: UUID?
@@ -97,10 +127,10 @@ struct 录音回听: View {
                                 }
                             }
                                 .fontWeight(当前页签 == 页 ? .semibold : .regular)
-                                .foregroundStyle(当前页签 == 页 ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                                .foregroundStyle(当前页签 == 页 ? 工作台配色.强调 : 工作台配色.正文)
                                 .padding(.horizontal, 5)
                             Rectangle()
-                                .fill(当前页签 == 页 ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear))
+                                .fill(当前页签 == 页 ? 工作台配色.强调 : .clear)
                                 .frame(height: 2)
                         }
                         .fixedSize(horizontal: true, vertical: false)
@@ -158,10 +188,14 @@ struct 录音回听: View {
                 Button("处理下一条 →", action: 处理下一条)
                     .padding(.horizontal, 边距)
             }
-            回听播放器(回听: 回听, 文件: 文件, 标记: 标记, 边距: 边距, 提交定位: 提交播放定位)
+            回听播放器(回听: 回听, 文件: 文件, 标记: 标记, 边距: 边距, 提交定位: 提交播放定位,
+                  可定位文字稿: 转录.文字稿列表[编号]?.有文字 == true,
+                  定位文字稿: { 定位文字稿(回听.当前位置) })
         }
         .onAppear {
+            let 位置 = 位置记录.进入(编号, 库版本: 库版本, 详情标识: 详情标识)
             回听.打开(文件)
+            if 命中帧 == nil { 回听.定位(位置) }
             if let 初始整理页 { 当前页签 = 初始整理页 == .摘要 ? .摘要 : .待办 }
             else if 整理.结果列表[编号]?.摘要 != nil { 当前页签 = .摘要 }
             定位命中()
@@ -199,6 +233,9 @@ struct 录音回听: View {
             自动保存正文()
             自动保存摘要()
             回听.暂停()
+            if 库版本 == 备份.库版本, 回听.已就绪 {
+                位置记录.离开(详情标识, 位置: 回听.位置)
+            }
         }
         .task(id: 回听.正在播放) { await 回听.更新播放进度() }
     }
@@ -929,7 +966,11 @@ struct 录音回听: View {
     private func 提交播放定位(_ 秒数: TimeInterval) {
         guard 回听.已就绪, 秒数.isFinite else { return }
         回听.定位(秒数)
-        guard let 帧 = 转录.文字稿列表[编号]?.就近文字段落帧(秒数: 回听.位置) else { return }
+        定位文字稿(回听.位置)
+    }
+
+    private func 定位文字稿(_ 秒数: TimeInterval) {
+        guard 回听.已就绪, let 帧 = 转录.文字稿列表[编号]?.就近文字段落帧(秒数: 秒数) else { return }
         当前段落帧 = 帧
         当前页签 = .文字稿
         播放条定位序号 = UUID()

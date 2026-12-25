@@ -13,11 +13,15 @@ public final class 回听控制器 {
 
     public var 时长: TimeInterval { 播放器?.duration ?? 0 }
     public var 已就绪: Bool { 播放器 != nil && 时长 > 0 }
+    public var 当前位置: TimeInterval {
+        guard 正在播放, let 播放器 else { return 位置 }
+        return 播放器.isPlaying ? 播放器.currentTime : 时长
+    }
 
     public func 暂停() {
         guard let 播放器, 正在播放 else { return }
+        位置 = 当前位置
         播放器.pause()
-        位置 = 播放器.currentTime
         正在播放 = false
     }
 
@@ -31,10 +35,10 @@ public final class 回听控制器 {
         while 播放器.isPlaying {
             do { try await Task.sleep(for: .milliseconds(100)) }
             catch { return }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, 正在播放 else { return }
             if 播放器.isPlaying { 位置 = 播放器.currentTime }
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, 正在播放 else { return }
         位置 = 时长
         正在播放 = false
     }
@@ -64,7 +68,10 @@ public final class 回听控制器 {
         } else {
             if 位置 >= 时长 { 定位(0) }
             正在播放 = 播放器.play()
-            错误 = 正在播放 ? nil : "无法播放这条录音。"
+            if !正在播放 {
+                self.播放器 = nil
+                错误 = "无法播放这条录音。"
+            }
         }
     }
 
