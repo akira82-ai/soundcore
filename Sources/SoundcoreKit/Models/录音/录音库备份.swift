@@ -83,13 +83,55 @@ struct 录音库备份: Sendable {
         try FileManager.default.linkItem(at: 源, to: 快照.appendingPathComponent(路径))
     }
 
+    struct 发布位置: Codable {
+        let 目标: URL
+        let 创建时间: Date
+        var 标识 = UUID()
+
+        var 正式目录: URL {
+            目标.appendingPathComponent("声笺备份-\(录音库备份.目录时间(创建时间))-\(标识.uuidString)", isDirectory: true)
+        }
+
+        var 临时目录: URL {
+            目标.appendingPathComponent(".声笺备份-\(标识.uuidString).partial", isDirectory: true)
+        }
+
+        // 只有写完清单并校验过文件后，写入方才会原子发布到正式目录。
+        func 核对是否发布() throws -> Bool {
+            do {
+                let 属性 = try 正式目录.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                guard 属性.isDirectory == true, 属性.isSymbolicLink == false,
+                      录音库备份.是普通文件(正式目录.appendingPathComponent("manifest.json")) else {
+                    throw 备份错误(说明: "无法确认上次自动备份的发布状态。")
+                }
+                return true
+            } catch let 错误 as CocoaError where Self.不存在(错误) {
+                do {
+                    let 属性 = try 临时目录.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                    if 属性.isDirectory == true && 属性.isSymbolicLink == false {
+                        try FileManager.default.removeItem(at: 临时目录)
+                    }
+                } catch let 错误 as CocoaError where Self.不存在(错误) {
+                    // 退出发生在建立临时目录之前。
+                }
+                return false
+            }
+        }
+
+        private static func 不存在(_ 错误: CocoaError) -> Bool {
+            [.fileNoSuchFile, .fileReadNoSuchFile].contains(错误.code)
+        }
+    }
+
     func 写入(目标: URL, 进度: @Sendable (Double) async -> Void) async throws -> URL {
+        try await 写入(位置: .init(目标: 目标, 创建时间: 创建时间), 进度: 进度)
+    }
+
+    func 写入(位置: 发布位置, 进度: @Sendable (Double) async -> Void) async throws -> URL {
         let 文件管理 = FileManager.default
         defer { Self.清理(快照) }
-        let 后缀 = UUID().uuidString
-        let 日期 = Self.目录时间(创建时间)
-        let 正式目录 = 目标.appendingPathComponent("声笺备份-\(日期)-\(后缀)", isDirectory: true)
-        let 临时目录 = 目标.appendingPathComponent(".声笺备份-\(后缀).partial", isDirectory: true)
+        let 正式目录 = 位置.正式目录
+        let 临时目录 = 位置.临时目录
         try 文件管理.createDirectory(at: 临时目录, withIntermediateDirectories: false,
                                     attributes: [.posixPermissions: 0o700])
         var 已发布 = false

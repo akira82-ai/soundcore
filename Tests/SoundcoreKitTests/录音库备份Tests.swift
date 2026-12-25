@@ -85,7 +85,8 @@ private func 建测试库() throws -> (根: URL, 源: URL, 目标: URL, 库: 本
     }
 }
 
-@Test @MainActor func 错过多个每日计划只补最新一次且重启后不重复() async throws {
+@Test(arguments: 备份控制器.频次.allCases)
+@MainActor func 错过多个计划只补最新一次且重启后不重复(频次: 备份控制器.频次) async throws {
     let (根, 源, 目标, 库) = try 建测试库()
     defer { try? FileManager.default.removeItem(at: 根) }
     let 偏好名 = "备份测试-\(UUID())"
@@ -96,26 +97,193 @@ private func 建测试库() throws -> (根: URL, 源: URL, 目标: URL, 库: 本
     var 配置 = 备份.当前配置
     配置.目录 = 目标.path
     配置.自动 = true
+    配置.频次 = 频次
     配置.保留份数 = nil
     配置.不备份原始音频 = true
-    try 备份.保存(配置)
+    let 日历 = 备份测试日历()
+    let 起点 = try 备份测试时间("2026-12-25T10:00:00Z")
+    try 备份.保存(配置, 现在: 起点, 日历: 日历)
 
-    let 未来 = Date.now.addingTimeInterval(3 * 24 * 3600)
-    备份.检查每日计划(现在: 未来)
+    let 首次 = try #require(日历.date(byAdding: .day, value: 频次.rawValue,
+                                      to: 日历.startOfDay(for: 起点))).addingTimeInterval(7200)
+    备份.检查自动计划(现在: 首次.addingTimeInterval(-1), 日历: 日历)
+    #expect(!备份.正在备份)
+    let 未来 = try #require(日历.date(byAdding: .day, value: 频次.rawValue * 2, to: 首次))
+    备份.检查自动计划(现在: 未来, 日历: 日历)
     #expect(备份.正在备份)
     备份.立即备份(不备份原始音频: false)
-    备份.检查每日计划(现在: 未来)
+    备份.检查自动计划(现在: 未来, 日历: 日历)
     for _ in 0..<200 where 备份.正在备份 { try await Task.sleep(for: .milliseconds(10)) }
     guard case .成功(自动: true, 无原始音频: true, 清理提示: nil) = 备份.当前状态 else {
         Issue.record("补做自动备份没有成功：\(备份.当前状态)")
         return
     }
     let 再开 = 备份控制器(录音库: 库, 应用目录: 源, 偏好: 偏好)
+    #expect(再开.当前配置.频次 == 频次)
     #expect(再开.当前配置.保留份数 == nil)
     #expect(再开.当前配置.不备份原始音频)
-    再开.检查每日计划(现在: 未来)
+    再开.检查自动计划(现在: 未来, 日历: 日历)
     #expect(!再开.正在备份)
     #expect(再开.上次成功 == 备份.上次成功)
+    try #expect(FileManager.default.contentsOfDirectory(atPath: 目标.path).count == 1)
+}
+
+@Test(arguments: [false, true])
+@MainActor func 自动备份在发布前退出会补跑而发布后退出只补记(已发布: Bool) async throws {
+    let (根, 源, 目标, 库) = try 建测试库()
+    defer { try? FileManager.default.removeItem(at: 根) }
+    let 偏好名 = "备份中断测试-\(UUID())"
+    let 偏好 = try #require(UserDefaults(suiteName: 偏好名))
+    let 重启偏好名 = "备份重启测试-\(UUID())"
+    let 重启偏好 = try #require(UserDefaults(suiteName: 重启偏好名))
+    defer {
+        偏好.removePersistentDomain(forName: 偏好名)
+        重启偏好.removePersistentDomain(forName: 重启偏好名)
+    }
+    let 键 = "本地录音库备份"
+    let 日历 = 备份测试日历()
+    let 到期 = try 备份测试时间("2026-12-25T02:00:00Z")
+    let 备份 = 备份控制器(录音库: 库, 应用目录: 源, 偏好: 偏好)
+    var 配置 = 备份.当前配置
+    配置.目录 = 目标.path
+    配置.自动 = true
+    try 备份.保存(配置, 现在: 到期.addingTimeInterval(-60), 日历: 日历)
+
+    // 读取真实执行过程中保存的值，重建两个中断时点的文件系统。
+    备份.检查自动计划(现在: 到期, 日历: 日历)
+    let 中断偏好 = try #require(偏好.dictionary(forKey: 键))
+    let 记录 = try #require(中断偏好["待核对计划"] as? Data)
+    struct 记录位置: Decodable { let 位置: 录音库备份.发布位置 }
+    let 位置 = try PropertyListDecoder().decode(记录位置.self, from: 记录).位置
+    for _ in 0..<200 where 备份.正在备份 { try await Task.sleep(for: .milliseconds(10)) }
+    try #require(FileManager.default.fileExists(atPath: 位置.正式目录.path))
+
+    if !已发布 {
+        try FileManager.default.moveItem(at: 位置.正式目录, to: 位置.临时目录)
+    }
+    重启偏好.set(中断偏好, forKey: 键)
+    let 重开 = 备份控制器(录音库: 库, 应用目录: 源, 偏好: 重启偏好)
+    重开.检查自动计划(现在: 到期, 日历: 日历)
+    #expect(重开.正在备份 == !已发布)
+    for _ in 0..<200 where 重开.正在备份 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(重开.上次成功 != nil)
+    #expect(重启偏好.dictionary(forKey: 键)?["待核对计划"] == nil)
+    #expect(FileManager.default.fileExists(atPath: 位置.正式目录.path) == 已发布)
+    #expect(!FileManager.default.fileExists(atPath: 位置.临时目录.path))
+    try #expect(FileManager.default.contentsOfDirectory(atPath: 目标.path).count == 1)
+    重开.检查自动计划(现在: 到期, 日历: 日历)
+    #expect(!重开.正在备份)
+}
+
+@Test @MainActor func 已开始的自动备份结束时保留更新后的计划() async throws {
+    let (根, 源, 目标, 库) = try 建测试库()
+    defer { try? FileManager.default.removeItem(at: 根) }
+    let 偏好名 = "备份计划变更测试-\(UUID())"
+    let 偏好 = try #require(UserDefaults(suiteName: 偏好名))
+    defer { 偏好.removePersistentDomain(forName: 偏好名) }
+    let 键 = "本地录音库备份"
+    let 日历 = 备份测试日历()
+    let 到期 = try 备份测试时间("2026-12-25T02:00:00Z")
+    let 备份 = 备份控制器(录音库: 库, 应用目录: 源, 偏好: 偏好)
+    var 配置 = 备份.当前配置
+    配置.目录 = 目标.path
+    配置.自动 = true
+    try 备份.保存(配置, 现在: 到期.addingTimeInterval(-60), 日历: 日历)
+    备份.检查自动计划(现在: 到期, 日历: 日历)
+    try #require(备份.正在备份)
+    let 修改时刻 = 到期.addingTimeInterval(60)
+    配置.频次 = .每周
+    配置.小时 = 3
+    try 备份.保存(配置, 现在: 修改时刻, 日历: 日历)
+    for _ in 0..<200 where 备份.正在备份 { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(备份.上次成功 != nil)
+    #expect(偏好.dictionary(forKey: 键)?["已处理计划截至"] as? Date == 修改时刻)
+    #expect(偏好.dictionary(forKey: 键)?["已处理计划日期"] == nil)
+    #expect(备份.当前配置.频次 == .每周)
+    #expect(备份.当前配置.小时 == 3)
+}
+
+private func 备份测试日历(_ 时区: TimeZone = .gmt) -> Calendar {
+    var 日历 = Calendar(identifier: .gregorian)
+    日历.timeZone = 时区
+    return 日历
+}
+
+private func 备份测试时间(_ 文本: String) throws -> Date {
+    try #require(ISO8601DateFormatter().date(from: 文本))
+}
+
+@Test @MainActor func 旧配置沿用每日时间且修改频次才重算日期() throws {
+    let (根, 源, 目标, 库) = try 建测试库()
+    defer { try? FileManager.default.removeItem(at: 根) }
+    let 偏好名 = "备份测试-\(UUID())"
+    let 偏好 = try #require(UserDefaults(suiteName: 偏好名))
+    defer { 偏好.removePersistentDomain(forName: 偏好名) }
+    let 配置键 = "本地录音库备份"
+    let 旧截止 = try 备份测试时间("2026-12-23T06:15:00Z")
+    偏好.set(["目录": 目标.path, "自动": true, "小时": 6, "分钟": 15, "已处理计划截至": 旧截止], forKey: 配置键)
+    let 备份 = 备份控制器(录音库: 库, 应用目录: 源, 偏好: 偏好)
+    var 配置 = 备份.当前配置
+    #expect(配置.频次 == .每天 && 配置.小时 == 6 && 配置.分钟 == 15)
+    let 日历 = 备份测试日历()
+    try 备份.保存(配置, 现在: try 备份测试时间("2026-12-24T12:00:00Z"), 日历: 日历)
+    #expect(偏好.dictionary(forKey: 配置键)?["已处理计划截至"] as? Date == 旧截止)
+
+    配置.频次 = .每周
+    try 备份.保存(配置, 现在: try 备份测试时间("2026-12-25T12:00:00Z"), 日历: 日历)
+    let 每周起点 = try 备份测试时间("2026-12-25T00:00:00Z")
+    #expect(偏好.dictionary(forKey: 配置键)?["计划起算日"] as? Date == 每周起点)
+    配置.小时 = 8
+    try 备份.保存(配置, 现在: try 备份测试时间("2026-12-26T12:00:00Z"), 日历: 日历)
+    #expect(偏好.dictionary(forKey: 配置键)?["计划起算日"] as? Date == 每周起点)
+    配置.频次 = .每三十天
+    try 备份.保存(配置, 现在: try 备份测试时间("2026-12-27T12:00:00Z"), 日历: 日历)
+    let 每月起点 = try 备份测试时间("2026-12-27T00:00:00Z")
+    #expect(偏好.dictionary(forKey: 配置键)?["计划起算日"] as? Date == 每月起点)
+    let 未到首次 = try 备份测试时间("2027-01-26T08:14:59Z")
+    备份.检查自动计划(现在: 未到首次, 日历: 日历)
+    #expect(!备份.正在备份)
+}
+
+@Test @MainActor func 夏令时跳过设定时间时补在可用时间且失败后换时区不重复() async throws {
+    let (根, 源, 目标, 库) = try 建测试库()
+    defer { try? FileManager.default.removeItem(at: 根) }
+    let 偏好名 = "备份测试-\(UUID())"
+    let 偏好 = try #require(UserDefaults(suiteName: 偏好名))
+    defer { 偏好.removePersistentDomain(forName: 偏好名) }
+    let 备份 = 备份控制器(录音库: 库, 应用目录: 源, 偏好: 偏好)
+    var 配置 = 备份.当前配置
+    配置.目录 = 目标.path
+    配置.自动 = true
+    配置.频次 = .每周
+    配置.分钟 = 30
+    let 纽约 = try 备份测试日历(#require(TimeZone(identifier: "America/New_York")))
+    let 芝加哥 = try 备份测试日历(#require(TimeZone(identifier: "America/Chicago")))
+    try 备份.保存(配置, 现在: try 备份测试时间("2026-03-02T04:30:00Z"), 日历: 纽约)
+    let 正式时间 = try 备份测试时间("2026-03-08T07:00:00Z")
+    备份.检查自动计划(现在: 正式时间.addingTimeInterval(-1), 日历: 纽约)
+    #expect(!备份.正在备份)
+    try FileManager.default.removeItem(at: 目标)
+    try Data().write(to: 目标)
+    备份.检查自动计划(现在: 正式时间, 日历: 纽约)
+    #expect(备份.正在备份)
+    for _ in 0..<200 where 备份.正在备份 { try await Task.sleep(for: .milliseconds(10)) }
+    guard case .失败 = 备份.当前状态 else {
+        Issue.record("目标不可用时应显示失败")
+        return
+    }
+    let 再开 = 备份控制器(录音库: 库, 应用目录: 源, 偏好: 偏好)
+    再开.检查自动计划(现在: 正式时间.addingTimeInterval(3600), 日历: 芝加哥)
+    #expect(!再开.正在备份)
+    try FileManager.default.removeItem(at: 目标)
+    try FileManager.default.createDirectory(at: 目标, withIntermediateDirectories: false)
+    再开.立即备份(不备份原始音频: true)
+    #expect(再开.正在备份)
+    for _ in 0..<200 where 再开.正在备份 { try await Task.sleep(for: .milliseconds(10)) }
+    guard case .成功(自动: false, 无原始音频: true, 清理提示: nil) = 再开.当前状态 else {
+        Issue.record("恢复目录后手动重试应成功")
+        return
+    }
     try #expect(FileManager.default.contentsOfDirectory(atPath: 目标.path).count == 1)
 }
 

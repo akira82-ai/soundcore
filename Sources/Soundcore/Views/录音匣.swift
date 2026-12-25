@@ -49,7 +49,7 @@ struct 录音匣: View {
     let 整理: 整理控制器
     let 备份: 备份控制器
     private enum 弹窗: Hashable {
-        case 标签选择(整理控制器.键), 全部标签, 设备(录音豆状态卡.入口), 备份, 恢复
+        case 标签选择(整理控制器.键), 全部标签, 设备(录音豆状态卡.入口), 设置, 恢复
         case 搜索, 确认回收(UInt32), 转录配置(UInt32)
     }
 
@@ -80,7 +80,7 @@ struct 录音匣: View {
     @FocusState private var 焦点: 列表焦点?
     @FocusState private var 范围标题聚焦: Bool
     @FocusState private var 全部标签聚焦: Bool
-    @FocusState private var 备份入口聚焦: Bool
+    @FocusState private var 设置入口聚焦: Bool
     @FocusState private var 设备入口聚焦: 录音豆状态卡.入口?
     @State private var 返回焦点: 列表焦点?
     @State private var 列表位置 = ScrollPosition()
@@ -196,17 +196,16 @@ struct 录音匣: View {
             .disabled(工作台锁定)
             .allowsHitTesting(!工作台锁定)
             .accessibilityHidden(工作台锁定)
-            .overlayPreferenceValue(备份按钮位置.self) { 位置 in
+            .overlay {
                 if let 当前弹窗 {
                     录音匣弹窗层(
-                        备份锚点: 当前弹窗 == .备份 ? 位置 : nil,
                         顶部居中: 当前弹窗 == .搜索,
-                        点击背景: 当前弹窗 == .备份 ? { self.当前弹窗 = nil } : nil
+                        点击背景: 当前弹窗 == .设置 ? { self.当前弹窗 = nil } : nil
                     ) { 可用高度 in
                         弹窗内容(当前弹窗, 标签条目: 编辑标签条目, 标签目录: 标签目录, 标签计数: 标签计数,
                               宽度: 几何.size.width, 高度: 可用高度)
                     }
-                    .id(当前弹窗)
+                    .id(当前弹窗 == .恢复 ? 弹窗.设置 : 当前弹窗)
                 }
             }
         }
@@ -260,9 +259,12 @@ struct 录音匣: View {
                 当前弹窗 = nil
             }
             .frame(maxWidth: 430)
-        case .备份:
-            本地备份面板(备份: 备份, 可用高度: 高度, 关闭: { 当前弹窗 = nil },
-                    打开恢复: { 当前弹窗 = .恢复 })
+        case .设置, .恢复:
+            设置与备份弹窗(设备: 设备, 转录: 转录, 整理: 整理, 备份: 备份, 可用高度: 高度,
+                      恢复中: 类型 == .恢复, 关闭: { 当前弹窗 = nil },
+                      打开恢复: { 当前弹窗 = .恢复 }, 关闭恢复: { 当前弹窗 = .设置 })
+                .environment(\.colorScheme, .dark)
+                .tint(设置配色.主按钮)
         case .搜索:
             录音搜索框(录音: 控制器.所有录音, 转录: 转录, 整理: 整理,
                    高度: 高度, 关闭: { 当前弹窗 = nil }, 打开: 打开搜索结果)
@@ -287,10 +289,6 @@ struct 录音匣: View {
             .frame(width: 370)
             .background(.background, in: RoundedRectangle(cornerRadius: 12))
             .onExitCommand { 当前弹窗 = nil }
-        case .恢复:
-            恢复录音库弹窗(备份: 备份, 转录: 转录, 整理: 整理, 设备: 设备,
-                      列表高度: min(304, max(76, 高度 - 268)),
-                      关闭: { 当前弹窗 = nil })
         }
     }
 
@@ -306,7 +304,7 @@ struct 录音匣: View {
                 }
             case .全部标签: 全部标签聚焦 = true
             case .设备(let 入口): 设备入口聚焦 = 入口
-            case .备份, .恢复: 备份入口聚焦 = true
+            case .设置, .恢复: 设置入口聚焦 = true
             case .搜索:
                 if !从搜索打开 { 搜索入口聚焦 = true }
             case .确认回收:
@@ -370,8 +368,6 @@ struct 录音匣: View {
             .focusable()
             .focused($搜索入口聚焦)
             .keyboardShortcut("k", modifiers: .command)
-            本地备份按钮(备份: 备份, 仅图标: 宽度 < 630, 展开: 当前弹窗 == .备份,
-                     已聚焦: $备份入口聚焦) { 当前弹窗 = .备份 }
         }
         .padding(.horizontal, 14)
         .frame(height: 58)
@@ -435,18 +431,25 @@ struct 录音匣: View {
                 guard 当前弹窗 == nil, 设备.打开设备管理() else { return }
                 当前弹窗 = .设备(入口)
             }
-            SettingsLink {
-                Label("设置", systemImage: "slider.horizontal.3")
+            Button(action: 打开设置) {
+                Label("设置与备份", systemImage: "slider.horizontal.3")
                     .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                     .padding(.leading, 7)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .弹窗键盘按钮(执行: 打开设置)
+            .focused($设置入口聚焦)
             .padding(.bottom, 9)
         }
         .padding(.horizontal, 9)
         .padding(.top, 18)
         .background(侧栏底色)
+    }
+
+    private func 打开设置() {
+        设置入口聚焦 = false
+        当前弹窗 = .设置
     }
 
     private func 范围按钮(_ 范围: 范围, 数量: Int? = nil) -> some View {
