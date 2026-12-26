@@ -79,6 +79,9 @@ struct 录音回听: View {
     let 整理: 整理控制器
     let 搜索: String
     let 初始整理页: 整理控制器.类型?
+    let 初始文字稿: Bool
+    let 正在配置转录: Bool
+    let 转录操作: () -> Void
     let 标签页: 整理控制器.类型?
     let 标签定位: Int
     let 打开标签: (String) -> Void
@@ -98,7 +101,7 @@ struct 录音回听: View {
     @State private var 实播音频: 本机录音库.回听进度.音频标识?
     @State private var 已保存回听时间: Date?
     @State private var 详情标识 = UUID()
-    @State private var 显示转录设置 = false
+    @FocusState private var 转录入口聚焦: Bool
     @State private var 当前段落帧: Int64?
     @State private var 待跳转: 文字稿跳转?
     @State private var 段落居顶 = false
@@ -262,7 +265,8 @@ struct 录音回听: View {
             return
         }
         if 命中帧 == nil { 回听.定位(本次位置) }
-        if let 初始整理页 { 当前页签 = 初始整理页 == .摘要 ? .摘要 : .待办 }
+        if 初始文字稿 { 当前页签 = .文字稿 }
+        else if let 初始整理页 { 当前页签 = 初始整理页 == .摘要 ? .摘要 : .待办 }
         else if 整理.结果列表[编号]?.摘要 != nil { 当前页签 = .摘要 }
         定位命中()
     }
@@ -1297,7 +1301,7 @@ struct 录音回听: View {
             switch 状态 {
             case .转录中: EmptyView()
             case .失败: 转录按钮("重试转录")
-            case nil: 转录按钮(稿 == nil ? "开始转录" : "重新转录")
+            case nil: 转录按钮(稿 == nil ? "AI 转录" : "重新转录")
             }
         }
     }
@@ -1359,16 +1363,20 @@ struct 录音回听: View {
     }
 
     private func 转录按钮(_ 标题: String) -> some View {
-        Button(转录.已配置密钥 ? 标题 : "配置转录") {
-            if 转录.已配置密钥 {
-                转录.开始(编号: 编号, 音频: 文件)
-            } else {
-                显示转录设置 = true
+        let 执行 = {
+            guard 自动保存正文() else { return }
+            转录操作()
+        }
+        return Button(标题, action: 执行)
+            .buttonStyle(状态栏按钮样式(主操作: 标题 != "重新转录"))
+            .help(转录.已配置密钥 ? 标题 : "打开 DeepSeek 转录设置")
+            .弹窗键盘按钮(执行: 执行)
+            .focused($转录入口聚焦)
+            .focusEffectDisabled()
+            .弹窗焦点边线(转录入口聚焦, 圆角: 6)
+            .onChange(of: 正在配置转录) { _, 配置中 in
+                if !配置中 { DispatchQueue.main.async { 转录入口聚焦 = true } }
             }
-        }
-        .popover(isPresented: $显示转录设置, arrowEdge: .top) {
-            转录设置表单(转录: 转录) { 显示转录设置 = false }
-        }
     }
 
     private func 提交播放定位(_ 秒数: TimeInterval) {

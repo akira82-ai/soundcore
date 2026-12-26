@@ -21,8 +21,8 @@ struct 录音匣弹窗层<内容: View>: View {
                     .accessibilityHidden(true)
 
                 内容视图(可用高度)
-                    .environment(\.colorScheme, .light)
-                    .tint(备份配色.蓝色)
+                    .environment(\.colorScheme, .dark)
+                    .tint(工作台配色.强调)
                     .focusSection()
                     .accessibilityAddTraits(.isModal)
                     .opacity(减少动态效果 || 已进入 ? 1 : 0.6)
@@ -44,6 +44,28 @@ struct 录音匣弹窗层<内容: View>: View {
 extension View {
     func 弹窗键盘按钮(执行: @escaping () -> Void) -> some View {
         modifier(弹窗键盘激活(执行: 执行))
+    }
+
+    func 弹窗焦点边线(_ 已聚焦: Bool, 圆角: CGFloat = 7, 边框: Color = .clear) -> some View {
+        modifier(弹窗焦点边线样式(已聚焦: 已聚焦, 圆角: 圆角, 边框: 边框))
+    }
+}
+
+private struct 弹窗焦点边线样式: ViewModifier {
+    let 已聚焦: Bool
+    let 圆角: CGFloat
+    let 边框: Color
+    @Environment(\.colorScheme) private var 配色
+
+    func body(content: Content) -> some View {
+        content
+            .focusEffectDisabled()
+            .overlay {
+                RoundedRectangle(cornerRadius: 圆角)
+                    .strokeBorder(已聚焦 ? (配色 == .dark ? 设置配色.焦点绿 : 备份配色.焦点绿) : 边框)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
     }
 }
 

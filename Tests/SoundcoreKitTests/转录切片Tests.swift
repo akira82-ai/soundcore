@@ -158,3 +158,62 @@ import Testing
     #expect(稿.段落列表 == 原稿.段落列表)
     #expect(稿.就近文字段落帧(秒数: 70) == 60)
 }
+
+@Test(arguments: [false, true]) @MainActor func 重转失败仅续传未保存片段，空结果保留旧稿(重启后续跑: Bool) async throws {
+    let 目录 = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let 转录 = try 转录控制器(目录: 目录)
+    defer { try? FileManager.default.removeItem(at: 目录) }
+    let 原声 = 目录.appendingPathComponent("原声.wav")
+    let 格式 = try #require(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 8000, channels: 1, interleaved: true))
+    do {
+        let 输出 = try AVAudioFile(forWriting: 原声, settings: 格式.settings, commonFormat: .pcmFormatInt16, interleaved: true)
+        let 缓冲 = try #require(AVAudioPCMBuffer(pcmFormat: 格式, frameCapacity: 8000))
+        let 样本 = try #require(缓冲.int16ChannelData?[0])
+        for 索引 in 0..<8000 { 样本[索引] = 0 }
+        缓冲.frameLength = 8000
+        for _ in 0..<61 { try 输出.write(from: 缓冲) }
+    }
+    let 编号: UInt32 = 1
+    let 读取密钥 = { "测试值" }
+    var 请求长度: [Int] = []
+
+    let 首次 = try #require(转录.开始(编号: 编号, 音频: 原声, 读取密钥: 读取密钥) { _, _, _ in "原稿" })
+    #expect(转录.状态列表[编号] == .转录中)
+    #expect(转录.开始(编号: 编号, 音频: 原声, 读取密钥: 读取密钥) { _, _, _ in
+        Issue.record("同一录音发起了重复请求")
+        return ""
+    } == nil)
+    await 首次.value
+    let 原稿 = try #require(转录.文字稿列表[编号])
+
+    let 重转 = try #require(转录.开始(编号: 编号, 音频: 原声, 读取密钥: 读取密钥) { 数据, _, _ in
+        请求长度.append(数据.count)
+        if 请求长度.count == 2 { throw CocoaError(.fileReadUnknown) }
+        return "已保存的新段"
+    })
+    #expect(转录.文字稿列表[编号] == 原稿)
+    await 重转.value
+    #expect(请求长度 == [960_044, 16_044])
+    #expect(转录.文字稿列表[编号] == 原稿)
+    #expect(转录.任务列表[编号]?.进度 == 0.5)
+
+    let 续跑控制器 = 重启后续跑 ? try 转录控制器(目录: 目录) : 转录
+    请求长度 = []
+    let 重试 = try #require(续跑控制器.开始(编号: 编号, 音频: 原声, 读取密钥: 读取密钥) { 数据, _, _ in
+        请求长度.append(数据.count)
+        return "重试的新段"
+    })
+    await 重试.value
+    #expect(请求长度 == [16_044])
+    let 新稿 = try #require(续跑控制器.文字稿列表[编号])
+    #expect(新稿.段落列表.map(\.文字) == ["已保存的新段", "重试的新段"])
+
+    let 空结果 = try #require(续跑控制器.开始(编号: 编号, 音频: 原声, 读取密钥: 读取密钥) { _, _, _ in " " })
+    await 空结果.value
+    #expect(续跑控制器.状态列表[编号] == .失败("本次未识别到文字"))
+    #expect(续跑控制器.任务列表[编号] == nil)
+    #expect(续跑控制器.文字稿列表[编号] == 新稿)
+    let 再启动 = try 转录控制器(目录: 目录)
+    #expect(再启动.文字稿列表[编号] == 新稿)
+    #expect(再启动.任务列表[编号] == nil)
+}

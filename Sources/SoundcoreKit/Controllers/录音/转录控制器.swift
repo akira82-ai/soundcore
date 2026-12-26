@@ -150,15 +150,21 @@ public final class 转录控制器 {
     }
 
     public func 开始(编号: UInt32, 音频: URL) {
-        guard !恢复锁定, 执行中[编号] == nil else { return }
+        开始(编号: 编号, 音频: 音频, 读取密钥: 转录密钥.读取可用密钥, 识别: 识别)
+    }
+
+    @discardableResult
+    func 开始(编号: UInt32, 音频: URL, 读取密钥: @escaping () throws -> String?,
+            识别: @escaping (Data, String, UInt32) async throws -> String) -> Task<Void, Never>? {
+        guard !恢复锁定, 执行中[编号] == nil else { return nil }
         if 任务列表[编号] == nil { 请求过程[编号] = nil }
         分组错误[编号] = nil
         记录("开始转录", 编号: 编号)
         状态列表[编号] = .转录中
-        执行中[编号] = Task {
+        let 任务 = Task {
             defer { 执行中[编号] = nil }
             do {
-                guard let 密钥 = try 转录密钥.读取可用密钥() else {
+                guard let 密钥 = try 读取密钥() else {
                     throw 转录错误("请先配置 DeepSeek API Key")
                 }
                 let 工作文件 = 文件(编号, 工作中: true)
@@ -180,22 +186,32 @@ public final class 转录控制器 {
                     记录(String(format: "切片 %d · %.3f–%.3f 秒", 索引 + 1, 起点, 终点), 编号: 编号)
                     let 音频片段 = try await Task.detached { try Self.切片(音频, 段) }.value
                     try Task.checkCancellation()
-                    工作.段落列表[索引].文字 = try await 识别(音频片段, 密钥: 密钥, 编号: 编号)
+                    工作.段落列表[索引].文字 = try await 识别(音频片段, 密钥, 编号)
                     try 保存(工作, 到: 工作文件)
                     任务列表[编号] = 工作
                     记录("已保存第 \(索引 + 1) 段结果", 编号: 编号)
                 }
-                try 保存(工作, 到: 文件(编号, 工作中: false))
-                文字稿列表[编号] = 工作
+                let 保留旧稿 = !工作.有文字 && 文字稿列表[编号]?.有文字 == true
+                if !保留旧稿 {
+                    try 保存(工作, 到: 文件(编号, 工作中: false))
+                    文字稿列表[编号] = 工作
+                }
                 try FileManager.default.removeItem(at: 工作文件)
                 任务列表[编号] = nil
-                状态列表[编号] = nil
-                记录(工作.有文字 ? "转录完成，已保存文字稿" : "请求完成，未识别到文字", 编号: 编号)
+                if 保留旧稿 {
+                    状态列表[编号] = .失败("本次未识别到文字")
+                    记录("本次未识别到文字，已保留旧稿", 编号: 编号)
+                } else {
+                    状态列表[编号] = nil
+                    记录(工作.有文字 ? "转录完成，已保存文字稿" : "请求完成，未识别到文字", 编号: 编号)
+                }
             } catch {
                 记录("转录失败 · \(error.localizedDescription)", 编号: 编号)
                 状态列表[编号] = .失败(error.localizedDescription)
             }
         }
+        执行中[编号] = 任务
+        return 任务
     }
 
     public func 编辑(编号: UInt32, 段落: Int, 文字: String) throws {

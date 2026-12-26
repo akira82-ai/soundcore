@@ -27,13 +27,14 @@ struct 录音豆管理弹窗: View {
 
     @State private var 搜索 = ""
     @State private var 修改设备: String?
+    @State private var 备注聚焦 = false
     @State private var 确认移除: String?
     @FocusState private var 关闭已聚焦: Bool
 
-    private let 边线 = Color(red: 224/255, green: 229/255, blue: 237/255)
-    private let 正文色 = Color(red: 32/255, green: 39/255, blue: 53/255)
-    private let 辅助色 = Color(red: 89/255, green: 103/255, blue: 122/255)
-    private let 蓝色 = Color(red: 24/255, green: 90/255, blue: 202/255)
+    private let 边线 = 工作台配色.边线
+    private let 正文色 = 工作台配色.正文
+    private let 辅助色 = 工作台配色.次要文字
+    private let 辅助操作色 = 工作台配色.辅助操作
     @State private var 悬停名称: String?
     private var 新设备: [找到的设备] { 设备.新发现设备 }
     private var 候选列表: [找到的设备] {
@@ -65,8 +66,7 @@ struct 录音豆管理弹窗: View {
                 Text("管理录音豆").font(.system(size: 18, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                操作按钮("关闭", 宽度: 50, 高度: 38, 字号: 14, 操作: 关闭)
-                    .focused($关闭已聚焦)
+                操作按钮("关闭", 宽度: 50, 高度: 38, 字号: 14, 焦点: $关闭已聚焦, 操作: 关闭)
             }
             .padding(.bottom, 12)
 
@@ -94,11 +94,11 @@ struct 录音豆管理弹窗: View {
         .foregroundStyle(正文色)
         .background {
             RoundedRectangle(cornerRadius: 12, style: .circular)
-                .fill(.white)
-                .shadow(color: Color(red: 37/255, green: 61/255, blue: 100/255).opacity(53/255), radius: 12, y: 8)
+                .fill(工作台配色.主区)
+                .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
         }
         .overlay { RoundedRectangle(cornerRadius: 12, style: .circular).strokeBorder(边线).allowsHitTesting(false) }
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
         .onAppear(perform: 聚焦关闭)
         .onExitCommand {
             if 修改设备 != nil { 结束备注编辑() }
@@ -132,7 +132,8 @@ struct 录音豆管理弹窗: View {
                     .font(.system(size: 14))
                     .padding(.horizontal, 8)
                     .frame(height: 32)
-                    .overlay { RoundedRectangle(cornerRadius: 6, style: .circular).strokeBorder(边线).allowsHitTesting(false) }
+                    .modifier(设置焦点线(圆角: 6))
+                    .background { RoundedRectangle(cornerRadius: 6).strokeBorder(边线).allowsHitTesting(false) }
                     .onChange(of: 搜索) { _, _ in 确认移除 = nil }
             }
             ScrollView {
@@ -163,27 +164,28 @@ struct 录音豆管理弹窗: View {
             关闭已聚焦 = false
             修改设备 = 历史.id
         }
-        return 行(底色: 当前 ? Color(red: 239/255, green: 246/255, blue: 1) : .clear) {
+        return 行(底色: 当前 ? 工作台配色.选中 : .clear) {
             VStack(alignment: .leading, spacing: 0) {
                 if 修改设备 == 历史.id {
-                    录音豆备注输入框(初值: 历史.备注, 占位: 历史.名称, 标签: "设备备注 \(识别码)") { 备注 in
+                    录音豆备注输入框(初值: 历史.备注, 占位: 历史.名称, 标签: "设备备注 \(识别码)", 已聚焦: $备注聚焦) { 备注 in
                         设备.保存备注(备注, 设备: 历史.id)
                         结束备注编辑()
                     } 取消: { 结束备注编辑() }
-                    .frame(height: 22)
-                    .overlay(alignment: .bottom) {
-                        Rectangle().fill(Color(red: 184/255, green: 200/255, blue: 223/255)).frame(height: 1)
-                    }
+                    .padding(.horizontal, 4)
+                    .frame(height: 26)
+                    .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 5))
+                    .弹窗焦点边线(备注聚焦, 圆角: 5, 边框: 边线)
                 } else {
                     Button(action: 编辑备注) {
                         Text(历史.显示名)
                             .lineLimit(1)
                             .underline(悬停名称 == 历史.id)
-                            .foregroundStyle(悬停名称 == 历史.id ? 蓝色 : 正文色)
+                            .foregroundStyle(悬停名称 == 历史.id ? 辅助操作色 : 正文色)
                     }
                     .buttonStyle(.plain)
                     .弹窗键盘按钮(执行: 编辑备注)
                     .frame(height: 22)
+                    .modifier(设置焦点线(圆角: 4))
                     .onHover { 悬停名称 = $0 ? 历史.id : nil }
                     .help("编辑设备备注")
                 }
@@ -221,6 +223,7 @@ struct 录音豆管理弹窗: View {
     }
 
     private func 结束备注编辑() {
+        备注聚焦 = false
         修改设备 = nil
         聚焦关闭()
     }
@@ -233,7 +236,7 @@ struct 录音豆管理弹窗: View {
         let 识别码 = 重复短码.contains(候选.识别码) ? 候选.管理标识 : 候选.识别码
         let 切换中 = 设备.正在切换设备 == 候选.管理标识
         let 错误 = 设备.管理连接错误[候选.管理标识]
-        return 行(底色: Color(red: 247/255, green: 249/255, blue: 243/255)) {
+        return 行(底色: .clear) {
             VStack(alignment: .leading, spacing: 0) {
                 Text(候选.名字).font(.system(size: 14, weight: .semibold)).lineLimit(1).frame(height: 22)
                 行状态(识别码, 状态: 切换中 ? "正在连接" : 错误 ?? "新设备", 失败: 错误 != nil)
@@ -247,7 +250,7 @@ struct 录音豆管理弹窗: View {
     private func 行状态(_ 识别码: String, 状态: String, 失败: Bool) -> some View {
         Text("\(识别码) · \(状态)")
             .font(.system(size: 12))
-            .foregroundStyle(失败 ? Color(red: 161/255, green: 39/255, blue: 34/255) : 辅助色)
+            .foregroundStyle(失败 ? 设置配色.警示文字 : 辅助色)
             .fixedSize(horizontal: false, vertical: true)
             .frame(minHeight: 18, alignment: .leading)
             .help("\(识别码) · \(状态)")
@@ -284,11 +287,12 @@ struct 录音豆管理弹窗: View {
     }
 
     private func 操作按钮(_ 标题: String, 宽度: CGFloat = 40, 高度: CGFloat = 28, 字号: CGFloat = 12,
-                        转圈: Bool = false, 确认: Bool = false, 操作: @escaping () -> Void) -> some View {
+                        转圈: Bool = false, 确认: Bool = false, 焦点: FocusState<Bool>.Binding? = nil,
+                        操作: @escaping () -> Void) -> some View {
         Button(action: 操作) {
             Group {
                 if 转圈 {
-                    录音豆转圈(蓝色: 蓝色).accessibilityHidden(true)
+                    录音豆转圈().accessibilityHidden(true)
                 } else if 确认 {
                     Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold))
                 } else {
@@ -297,30 +301,29 @@ struct 录音豆管理弹窗: View {
             }
             .frame(width: 宽度, height: 高度)
         }
-        .buttonStyle(录音豆操作样式(边线: 边线, 正文色: 正文色, 确认: 确认))
+        .buttonStyle(录音豆操作样式(确认: 确认))
         .弹窗键盘按钮(执行: 操作)
+        .modifier(设置焦点线(焦点: 焦点))
         .accessibilityLabel(转圈 ? "正在\(标题)" : 标题)
     }
 }
 
 private struct 录音豆操作样式: ButtonStyle {
-    let 边线: Color
-    let 正文色: Color
     let 确认: Bool
 
     @Environment(\.isEnabled) private var 可操作
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(确认 ? Color(red: 161/255, green: 39/255, blue: 34/255) : 正文色)
+            .foregroundStyle(确认 ? 设置配色.警示文字 : 工作台配色.正文)
             .background {
-                按钮底(边线: 边线, 确认: 确认, 可操作: 可操作, 按下: configuration.isPressed)
+                按钮底(确认: 确认, 可操作: 可操作, 按下: configuration.isPressed)
             }
             .contentShape(Rectangle())
+            .opacity(可操作 ? 1 : 0.55)
     }
 
     private struct 按钮底: View {
-        let 边线: Color
         let 确认: Bool
         let 可操作: Bool
         let 按下: Bool
@@ -329,32 +332,27 @@ private struct 录音豆操作样式: ButtonStyle {
 
         private var 底色: Color {
             let 高亮 = 可操作 && (悬停 || 按下)
-            if 确认 {
-                return 高亮 ? Color(red: 250/255, green: 215/255, blue: 211/255)
-                    : Color(red: 252/255, green: 232/255, blue: 230/255)
-            }
-            return 高亮 ? Color(red: 244/255, green: 247/255, blue: 252/255) : .white
+            return 高亮 ? 工作台配色.选中 : 工作台配色.控件
         }
 
         var body: some View {
             let 形状 = RoundedRectangle(cornerRadius: 7, style: .circular)
             形状.fill(底色)
-                .overlay { 形状.strokeBorder(确认 ? Color(red: 240/255, green: 200/255, blue: 197/255) : 边线) }
+                .overlay { 形状.strokeBorder(确认 ? 设置配色.警示文字 : 工作台配色.边线) }
                 .onHover { 悬停 = $0 }
         }
     }
 }
 
 private struct 录音豆转圈: View {
-    let 蓝色: Color
     @Environment(\.accessibilityReduceMotion) private var 减少动态效果
 
     var body: some View {
         TimelineView(.animation(paused: 减少动态效果)) { 时刻 in
-            Circle().strokeBorder(Color(red: 216/255, green: 229/255, blue: 252/255), lineWidth: 2)
+            Circle().strokeBorder(工作台配色.边线, lineWidth: 2)
                 .overlay {
                     Circle().inset(by: 1).trim(from: 0, to: 0.25)
-                        .stroke(蓝色, lineWidth: 2)
+                        .stroke(工作台配色.强调, lineWidth: 2)
                         .rotationEffect(.degrees(减少动态效果 ? -135 : 时刻.date.timeIntervalSinceReferenceDate
                             .truncatingRemainder(dividingBy: 0.8) * 450 - 135))
                 }
@@ -367,6 +365,7 @@ private struct 录音豆备注输入框: NSViewRepresentable {
     let 初值: String
     let 占位: String
     let 标签: String
+    @Binding var 已聚焦: Bool
     let 提交: (String) -> Void
     let 取消: () -> Void
 
@@ -377,16 +376,19 @@ private struct 录音豆备注输入框: NSViewRepresentable {
         输入框.placeholderString = 占位
         输入框.setAccessibilityLabel(标签)
         输入框.font = .systemFont(ofSize: 14, weight: .semibold)
+        输入框.textColor = NSColor(工作台配色.正文)
         输入框.isBordered = false
         输入框.drawsBackground = false
         输入框.focusRingType = .none
         输入框.usesSingleLineMode = true
         输入框.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         输入框.delegate = context.coordinator
-        DispatchQueue.main.async { [weak 输入框] in
+        let 协调器 = context.coordinator
+        DispatchQueue.main.async { [weak 输入框, weak 协调器] in
             guard let 输入框, let 窗口 = 输入框.window, 窗口.makeFirstResponder(输入框) else { return }
             let 编辑器 = 输入框.currentEditor()
             编辑器?.selectedRange = NSRange(location: 输入框.stringValue.utf16.count, length: 0)
+            协调器?.视图.已聚焦 = 编辑器 != nil
         }
         return 输入框
     }
@@ -400,6 +402,10 @@ private struct 录音豆备注输入框: NSViewRepresentable {
         var 视图: 录音豆备注输入框
 
         init(_ 视图: 录音豆备注输入框) { self.视图 = 视图 }
+
+        func controlTextDidBeginEditing(_ 通知: Notification) { 视图.已聚焦 = true }
+
+        func controlTextDidEndEditing(_ 通知: Notification) { 视图.已聚焦 = false }
 
         func controlTextDidChange(_ 通知: Notification) {
             guard let 输入框 = 通知.object as? NSTextField,

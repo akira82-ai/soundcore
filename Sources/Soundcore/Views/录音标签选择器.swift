@@ -17,11 +17,9 @@ struct 录音标签选择器: View {
     @State private var 悬停: String?
     @FocusState private var 搜索聚焦: Bool
 
-    private let 正文色 = Color(red: 32 / 255, green: 39 / 255, blue: 53 / 255)
-    private let 次要色 = Color(red: 89 / 255, green: 103 / 255, blue: 122 / 255)
-    private let 蓝色 = Color(red: 24 / 255, green: 90 / 255, blue: 202 / 255)
-    private let 边线色 = Color(red: 224 / 255, green: 229 / 255, blue: 237 / 255)
-    private let 边框色 = Color(red: 218 / 255, green: 228 / 255, blue: 244 / 255)
+    private let 次要色 = 工作台配色.次要文字
+    private let 辅助操作色 = 工作台配色.辅助操作
+    private let 边线色 = 工作台配色.边线
     private let 行高: CGFloat = 36
     private var 输入: String {
         搜索.trimmingCharacters(in: .whitespacesAndNewlines).precomposedStringWithCompatibilityMapping
@@ -58,11 +56,12 @@ struct 录音标签选择器: View {
                     Text("完成")
                         .padding(.horizontal, 9)
                         .frame(height: 32)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 7))
+                        .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 7))
                         .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(边线色).allowsHitTesting(false) }
                 }
                 .buttonStyle(.plain)
                 .弹窗键盘按钮(执行: 关闭)
+                .modifier(设置焦点线())
                 .keyboardShortcut(.cancelAction)
                 .fixedSize()
             }
@@ -73,15 +72,11 @@ struct 录音标签选择器: View {
                     guard 新值 != 搜索 else { return }
                     搜索 = 新值
                     反馈 = nil
-                }))
+                }), prompt: Text("搜索或新建标签").foregroundStyle(次要色))
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 8)
                     .frame(height: 34)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 7)
-                            .strokeBorder(搜索聚焦 ? 蓝色 : 边线色, lineWidth: 搜索聚焦 ? 2 : 1)
-                            .allowsHitTesting(false)
-                    }
+                    .弹窗焦点边线(搜索聚焦, 边框: 边线色)
                     .focused($搜索聚焦)
                     .onChange(of: 搜索) { 高亮 = nil }
                     .onSubmit {
@@ -95,13 +90,14 @@ struct 录音标签选择器: View {
                     Text("✦ AI 推荐")
                         .padding(.horizontal, 9)
                         .frame(height: 34)
-                        .background(Color(red: 243 / 255, green: 247 / 255, blue: 1), in: RoundedRectangle(cornerRadius: 7))
+                        .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 7))
                         .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(边线色).allowsHitTesting(false) }
                 }
                 .buttonStyle(.plain)
                 .弹窗键盘按钮(执行: 切换推荐)
+                .modifier(设置焦点线())
                 .fixedSize()
-                .foregroundStyle(蓝色)
+                .foregroundStyle(辅助操作色)
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -146,14 +142,15 @@ struct 录音标签选择器: View {
                                     Text("＋ \(名称)\(目录.contains(名称) ? "" : " · 新建")")
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 7)
-                                        .background(.white, in: RoundedRectangle(cornerRadius: 7))
+                                        .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 7))
                                         .overlay {
                                             RoundedRectangle(cornerRadius: 7).strokeBorder(边线色).allowsHitTesting(false)
                                         }
                                 }
                                 .buttonStyle(.plain)
                                 .弹窗键盘按钮 { 切换(名称, 清空搜索: true) }
-                                .foregroundStyle(蓝色)
+                                .modifier(设置焦点线())
+                                .foregroundStyle(辅助操作色)
                             }
                         }
                     }
@@ -167,19 +164,19 @@ struct 录音标签选择器: View {
             边线色.frame(height: 1).accessibilityHidden(true)
             Text(错误 ?? 反馈 ?? (输入.count > 5 ? "标签名称最多 5 个字" : "已添加 \(已选.count) 个标签"))
                 .font(.custom("PingFang SC", size: 12))
-                .foregroundStyle(错误 == nil ? 次要色 : .red)
+                .foregroundStyle(错误 == nil ? 次要色 : 设置配色.警示文字)
                 .frame(minHeight: 19)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
         }
         .font(.custom("PingFang SC", size: 14))
-        .foregroundStyle(正文色)
+        .foregroundStyle(工作台配色.正文)
         .padding(1)
         .frame(width: min(422, max(0, 可用尺寸.width - 28)))
-        .background(.white, in: RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(边框色).allowsHitTesting(false) }
-        .shadow(color: Color(red: 26 / 255, green: 49 / 255, blue: 86 / 255).opacity(0.25), radius: 30, y: 20)
+        .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(边线色).allowsHitTesting(false) }
+        .shadow(color: .black.opacity(0.25), radius: 30, y: 20)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(键.类型.显示名称)标签")
         .onAppear {
@@ -208,7 +205,7 @@ struct 录音标签选择器: View {
                 if let 已添加 {
                     Text(已添加 ? "✓ 已添加" : "添加")
                         .font(.custom("PingFang SC", size: 12))
-                        .foregroundStyle(已添加 ? 蓝色 : 次要色)
+                        .foregroundStyle(已添加 ? 工作台配色.强调 : 次要色)
                 }
             }
             .padding(.horizontal, 10)
@@ -218,7 +215,8 @@ struct 录音标签选择器: View {
         .buttonStyle(.plain)
         .弹窗键盘按钮 { 切换(名称, 清空搜索: 已添加 == nil) }
         .background(高亮 == 名称 || 悬停 == 名称
-                    ? Color(red: 238 / 255, green: 245 / 255, blue: 1) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                    ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .modifier(设置焦点线())
         .onHover { 正在悬停 in
             if 正在悬停 { 悬停 = 名称 }
             else if 悬停 == 名称 { 悬停 = nil }

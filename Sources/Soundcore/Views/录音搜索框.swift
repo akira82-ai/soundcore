@@ -43,11 +43,18 @@ struct 录音搜索框: View {
                 Spacer()
                 Button(action: 关闭) { Image(systemName: "xmark") }
                     .buttonStyle(.plain)
+                    .弹窗键盘按钮(执行: 关闭)
+                    .modifier(设置焦点线(圆角: 4))
                     .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("关闭搜索")
             }
-            TextField("搜索标题、标签、摘要、关键事项或文字稿", text: $输入)
-                .textFieldStyle(.roundedBorder)
+            let 提示 = "搜索标题、标签、摘要、关键事项或文字稿"
+            TextField(提示, text: $输入, prompt: Text(提示).foregroundStyle(工作台配色.次要文字))
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 8)
+                .frame(height: 34)
+                .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 7))
+                .弹窗焦点边线(搜索聚焦, 边框: 工作台配色.边线)
                 .focused($搜索聚焦)
                 .onSubmit { 前往(当前项) }
                 .onKeyPress(.downArrow) { 移动(1) }
@@ -105,7 +112,8 @@ struct 录音搜索框: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focusable()
+        .弹窗键盘按钮 { 前往(索引) }
+        .modifier(设置焦点线())
         .accessibilityAddTraits(当前项 == 索引 ? .isSelected : [])
     }
 

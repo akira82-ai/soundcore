@@ -9,6 +9,7 @@ enum 工作台配色 {
     static let 选中 = Color(red: 42 / 255, green: 52 / 255, blue: 80 / 255)
     static let 正文 = Color(red: 240 / 255, green: 242 / 255, blue: 251 / 255)
     static let 次要文字 = Color(red: 173 / 255, green: 180 / 255, blue: 204 / 255)
+    static let 辅助操作 = Color(red: 191 / 255, green: 201 / 255, blue: 1)
     static let 强调 = Color(red: 212 / 255, green: 251 / 255, blue: 140 / 255)
     static let 强调前景 = Color(red: 26 / 255, green: 36 / 255, blue: 48 / 255)
     static let 错误 = Color(red: 1, green: 171 / 255, blue: 169 / 255)
@@ -50,10 +51,17 @@ struct 录音匣: View {
     let 备份: 备份控制器
     private enum 弹窗: Hashable {
         case 标签选择(整理控制器.键), 全部标签, 设备(录音豆状态卡.入口), 设置, 恢复
-        case 搜索, 确认回收(UInt32), 转录配置(UInt32)
+        case 搜索, 确认回收(UInt32)
+    }
+
+    private struct 转录设置入口 {
+        let 编号: UInt32
+        let 从列表: Bool
     }
 
     @State private var 当前弹窗: 弹窗?
+    @State private var 转录设置来源: 转录设置入口?
+    @State private var 从转录打开编号: UInt32?
     private var 编辑标签键: 整理控制器.键? {
         if case .标签选择(let 键) = 当前弹窗 { return 键 }
         return nil
@@ -74,13 +82,14 @@ struct 录音匣: View {
     @State private var 回听记录 = 回听位置记录()
     @State private var 继续回听进度: 本机录音库.回听进度?
     private enum 列表焦点: Hashable {
-        case 标题, 返回, 移入回收站, 录音(UInt32), 标签结果(整理控制器.键)
+        case 标题, 返回, 移入回收站, 录音(UInt32), 转录操作(UInt32), 标签结果(整理控制器.键)
     }
 
     @FocusState private var 焦点: 列表焦点?
     @FocusState private var 范围标题聚焦: Bool
     @FocusState private var 全部标签聚焦: Bool
     @FocusState private var 设置入口聚焦: Bool
+    @FocusState private var 回收取消聚焦: Bool
     @FocusState private var 设备入口聚焦: 录音豆状态卡.入口?
     @State private var 返回焦点: 列表焦点?
     @State private var 列表位置 = ScrollPosition()
@@ -260,39 +269,29 @@ struct 录音匣: View {
             }
             .frame(maxWidth: 430)
         case .设置, .恢复:
-            设置与备份弹窗(设备: 设备, 转录: 转录, 整理: 整理, 备份: 备份, 可用高度: 高度,
-                      恢复中: 类型 == .恢复, 关闭: { 当前弹窗 = nil },
-                      打开恢复: { 当前弹窗 = .恢复 }, 关闭恢复: { 当前弹窗 = .设置 })
-                .environment(\.colorScheme, .dark)
-                .tint(设置配色.主按钮)
+            工作台设置(恢复中: 类型 == .恢复, 高度: 高度)
         case .搜索:
             录音搜索框(录音: 控制器.所有录音, 转录: 转录, 整理: 整理,
                    高度: 高度, 关闭: { 当前弹窗 = nil }, 打开: 打开搜索结果)
-                .environment(\.colorScheme, .dark)
-                .tint(强调色)
         case .确认回收(let 编号):
             if let 录音 = 控制器.所有录音.first(where: { $0.编号 == 编号 }) {
                 回收确认(录音)
-                    .environment(\.colorScheme, .dark)
-                    .tint(强调色)
             }
-        case .转录配置:
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("配置转录").font(.headline)
-                    Spacer()
-                    Button("关闭") { 当前弹窗 = nil }
-                }
-                转录设置表单(转录: 转录) { 当前弹窗 = nil }
-            }
-            .padding(16)
-            .frame(width: 370)
-            .background(.background, in: RoundedRectangle(cornerRadius: 12))
-            .onExitCommand { 当前弹窗 = nil }
         }
     }
 
+    private func 工作台设置(恢复中: Bool, 高度: CGFloat) -> some View {
+        let 保存密钥: (() -> Void)? = 转录设置来源 == nil ? nil : { 保存转录设置() }
+        return 设置与备份弹窗(设备: 设备, 转录: 转录, 整理: 整理, 备份: 备份, 可用高度: 高度,
+                           恢复中: 恢复中, 关闭: { 当前弹窗 = nil },
+                           打开恢复: { 当前弹窗 = .恢复 }, 关闭恢复: { 当前弹窗 = .设置 },
+                           保存转录密钥: 保存密钥)
+            .tint(设置配色.主按钮)
+    }
+
     private func 恢复弹窗入口焦点(_ 原弹窗: 弹窗) {
+        let 转录入口 = 转录设置来源
+        转录设置来源 = nil
         DispatchQueue.main.async {
             guard 当前弹窗 == nil, !备份.恢复锁定 else { return }
             switch 原弹窗 {
@@ -304,13 +303,18 @@ struct 录音匣: View {
                 }
             case .全部标签: 全部标签聚焦 = true
             case .设备(let 入口): 设备入口聚焦 = 入口
-            case .设置, .恢复: 设置入口聚焦 = true
+            case .设置, .恢复:
+                if let 转录入口 {
+                    if 转录入口.从列表, 详情编号 == nil {
+                        焦点 = .转录操作(转录入口.编号)
+                    }
+                } else {
+                    设置入口聚焦 = true
+                }
             case .搜索:
                 if !从搜索打开 { 搜索入口聚焦 = true }
             case .确认回收:
                 if 详情编号 != nil { 焦点 = .移入回收站 }
-            case .转录配置(let 编号):
-                焦点 = .录音(编号)
             }
         }
     }
@@ -450,6 +454,31 @@ struct 录音匣: View {
     private func 打开设置() {
         设置入口聚焦 = false
         当前弹窗 = .设置
+    }
+
+    private func 开始转录(_ 录音: 本机录音库.条目, 从列表: Bool) {
+        guard 当前弹窗 == nil, !备份.恢复锁定, 转录.状态列表[录音.id] != .转录中 else { return }
+        转录.刷新密钥状态()
+        guard 转录.已配置密钥 else {
+            转录设置来源 = 转录设置入口(编号: 录音.id, 从列表: 从列表)
+            打开设置()
+            return
+        }
+        转录.开始(编号: 录音.id, 音频: 控制器.回听文件(编号: 录音.id))
+        if 从列表 { 从列表打开文字稿(录音) }
+    }
+
+    private func 保存转录设置() {
+        if let 来源 = 转录设置来源, 来源.从列表,
+           let 录音 = 控制器.所有录音.first(where: { $0.id == 来源.编号 && $0.删除 == nil }) {
+            从列表打开文字稿(录音)
+        }
+        当前弹窗 = nil
+    }
+
+    private func 从列表打开文字稿(_ 录音: 本机录音库.条目) {
+        从列表打开(录音)
+        从转录打开编号 = 录音.id
     }
 
     private func 范围按钮(_ 范围: 范围, 数量: Int? = nil) -> some View {
@@ -995,19 +1024,18 @@ struct 录音匣: View {
             let 文案: String = {
                 if 转录中 { return "转录中…" }
                 if 整理中 { return "处理中…" }
-                if 状态 == .待整理 { return "继续整理" }
                 if case .失败 = 转录状态 { return "重试转录" }
+                if 状态 == .待整理 { return "继续整理" }
                 return "开始转录"
             }()
             Button {
-                if 状态 != .待整理 {
-                    guard 转录.已配置密钥 else {
-                        当前弹窗 = .转录配置(录音.id)
-                        return
-                    }
-                    转录.开始(编号: 录音.id, 音频: 控制器.回听文件(编号: 录音.id))
+                if case .失败 = 转录状态 {
+                    开始转录(录音, 从列表: true)
+                } else if 状态 == .待整理 {
+                    从列表打开(录音)
+                } else {
+                    开始转录(录音, 从列表: true)
                 }
-                从列表打开(录音)
             } label: {
                 Text(文案).font(字体(12, .semibold)).padding(.horizontal, 6).padding(.vertical, 7)
                     .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 8))
@@ -1015,6 +1043,7 @@ struct 录音匣: View {
             }
             .buttonStyle(.plain)
             .focusable()
+            .focused($焦点, equals: .转录操作(录音.id))
             .disabled(转录中 || 整理中)
             .accessibilityLabel("\(文案)：\(录音.标题)")
         } else {
@@ -1045,22 +1074,32 @@ struct 录音匣: View {
             if let 回收错误 { 异常提示(回收错误) }
             HStack {
                 Spacer()
-                Button("取消") { 当前弹窗 = nil }.keyboardShortcut(.cancelAction)
-                Button("移入回收站", role: .destructive) {
-                    do {
-                        try 控制器.移入回收站([录音.id])
-                        当前弹窗 = nil
-                        关闭详情()
-                    } catch {
-                        回收错误 = error.localizedDescription
-                    }
-                }
+                Button("取消") { 当前弹窗 = nil }
+                    .buttonStyle(备份面板按钮样式())
+                    .弹窗键盘按钮 { 当前弹窗 = nil }
+                    .modifier(设置焦点线(焦点: $回收取消聚焦))
+                    .keyboardShortcut(.cancelAction)
+                Button("移入回收站", role: .destructive) { 确认移入回收站(录音) }
+                    .buttonStyle(备份面板按钮样式())
+                    .弹窗键盘按钮 { 确认移入回收站(录音) }
+                    .modifier(设置焦点线())
             }
         }
         .padding(16)
         .frame(width: 400, alignment: .leading)
         .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 10))
         .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(边线色).allowsHitTesting(false) }
+        .task { 回收取消聚焦 = true }
+    }
+
+    private func 确认移入回收站(_ 录音: 本机录音库.条目) {
+        do {
+            try 控制器.移入回收站([录音.id])
+            当前弹窗 = nil
+            关闭详情()
+        } catch {
+            回收错误 = error.localizedDescription
+        }
     }
 
     private func 从列表打开(_ 录音: 本机录音库.条目) {
@@ -1072,6 +1111,7 @@ struct 录音匣: View {
     private func 打开录音(_ 录音: 本机录音库.条目) {
         继续回听进度 = nil
         选中 = 录音.id
+        从转录打开编号 = nil
         详情命中 = nil
     }
 
@@ -1084,6 +1124,7 @@ struct 录音匣: View {
         选中结果 = nil
         继续回听进度 = nil
         选中 = 结果.编号
+        从转录打开编号 = nil
         从搜索打开 = true
         定位序号 += 1
         详情命中 = 搜索定位(命中: 结果, 搜索: 关键词, 序号: 定位序号)
@@ -1097,6 +1138,7 @@ struct 录音匣: View {
             if 从搜索打开 && 返回焦点 == nil { 搜索入口聚焦 = true }
         }
         选中 = nil
+        从转录打开编号 = nil
         继续回听进度 = nil
         选中结果 = nil
         详情命中 = nil
@@ -1198,6 +1240,9 @@ struct 录音匣: View {
                     编号: 条目.编号, 转录: 转录, 整理: 整理, 搜索: 定位?.搜索 ?? "",
                     初始整理页: 标签页 ?? ((当前范围 == .待整理 || 当前范围 == .待处理) && 转录.文字稿列表[条目.编号]?.有文字 == true
                         ? 待整理项(条目.编号).first : nil),
+                    初始文字稿: 从转录打开编号 == 条目.编号,
+                    正在配置转录: 转录设置来源?.编号 == 条目.编号 && 转录设置来源?.从列表 == false,
+                    转录操作: { 开始转录(条目, 从列表: false) },
                     标签页: 标签页, 标签定位: 标签定位, 打开标签: 打开标签,
                     编辑标签键: 编辑标签键, 编辑标签: 显示标签选择器,
                     标签入口已消失: { 范围标题聚焦 = true },

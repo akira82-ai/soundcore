@@ -31,19 +31,14 @@ enum 设置配色 {
 
 struct 设置焦点线: ViewModifier {
     var 圆角: CGFloat = 7
+    var 焦点: FocusState<Bool>.Binding? = nil
     @FocusState private var 已聚焦: Bool
 
     func body(content: Content) -> some View {
+        let 绑定 = 焦点 ?? $已聚焦
         content
-            .focusEffectDisabled()
-            .focused($已聚焦)
-            .overlay {
-                if 已聚焦 {
-                    RoundedRectangle(cornerRadius: 圆角)
-                        .strokeBorder(设置配色.焦点绿, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
+            .focused(绑定)
+            .弹窗焦点边线(绑定.wrappedValue, 圆角: 圆角)
     }
 }
 
@@ -504,15 +499,10 @@ struct 备份输入框样式: ViewModifier {
     func body(content: Content) -> some View {
         content
             .textFieldStyle(.plain)
-            .focusEffectDisabled()
             .padding(.horizontal, 8)
             .frame(height: 30)
             .background(设置配色.控件底色, in: RoundedRectangle(cornerRadius: 7))
-            .overlay {
-                RoundedRectangle(cornerRadius: 7)
-                    .strokeBorder(已聚焦 ? 设置配色.焦点绿 : 设置配色.边框)
-                    .allowsHitTesting(false)
-            }
+            .弹窗焦点边线(已聚焦, 边框: 设置配色.边框)
     }
 }
 

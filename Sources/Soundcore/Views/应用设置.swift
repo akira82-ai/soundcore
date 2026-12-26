@@ -2,6 +2,7 @@ import SoundcoreKit
 import SwiftUI
 
 struct 应用设置: View {
+    static let 转录密钥位置 = "DeepSeek 转录密钥"
     @EnvironmentObject private var 更新: 版本更新控制器
     let 设备: 设备控制器
     let 转录: 转录控制器
@@ -15,6 +16,8 @@ struct 应用设置: View {
     @State private var 设置错误: String?
     @FocusState private var 地址聚焦: Bool
     var 恢复中 = false
+    var 保存转录密钥: (() -> Void)?
+    var 取消转录密钥: (() -> Void)?
 
     private var 在工作台: Bool { 备份选项 != nil }
 
@@ -27,7 +30,21 @@ struct 应用设置: View {
                             设置行("当前版本") {
                                 Text("v\(版本号)").monospacedDigit()
                                 Spacer(minLength: 0)
-                                if 更新.可检查 { 版本更新按钮(在设置中: true) }
+                                if 更新.可检查 {
+                                    版本更新按钮(在设置中: true)
+                                } else if case .失败 = 更新.当前状态 {
+                                    Text("更新不可用").foregroundStyle(设置配色.警示文字)
+                                } else {
+                                    Text("未配置更新源").foregroundStyle(设置配色.次要文字)
+                                }
+                            }
+                            if case .失败(let 原因) = 更新.当前状态 {
+                                Text(原因)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(设置配色.警示文字)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.leading, 114)
                             }
                         }
                         版本与同步选项
@@ -85,13 +102,20 @@ struct 应用设置: View {
     }
 
     @ViewBuilder private var 文本服务选项: some View {
-        服务行("DeepSeek 转录", 状态: 转录.已配置密钥 ? "已配置" : "未配置",
-            按钮: 转录.已配置密钥 ? "更换密钥" : "配置密钥") {
-            更换转录密钥.toggle()
+        if 保存转录密钥 == nil {
+            服务行("DeepSeek 转录", 状态: 转录.已配置密钥 ? "已配置" : "未配置",
+                按钮: 转录.已配置密钥 ? "更换密钥" : "配置密钥") {
+                更换转录密钥.toggle()
+            }
         }
-        if 更换转录密钥 {
-            转录设置表单(转录: 转录, 在工作台设置: 在工作台) { 更换转录密钥 = false }
-                .frame(maxWidth: .infinity, alignment: .trailing)
+        if 保存转录密钥 != nil || 更换转录密钥 {
+            转录设置表单(转录: 转录, 在工作台设置: 在工作台, 回车保存: 保存转录密钥 != nil,
+                        保存完成: 保存转录密钥) {
+                更换转录密钥 = false
+                取消转录密钥?()
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .id(Self.转录密钥位置)
         }
         服务行("文本生成", 状态: 已配置接口 == nil ? "沿用 DeepSeek" : "自定义接口",
             按钮: 已配置接口 == nil ? "配置接口" : "编辑接口") {
@@ -212,9 +236,11 @@ struct 设置与备份弹窗: View {
     let 关闭: () -> Void
     let 打开恢复: () -> Void
     let 关闭恢复: () -> Void
+    var 保存转录密钥: (() -> Void)?
 
     @FocusState private var 关闭聚焦: Bool
     @State private var 内容高度: CGFloat?
+    @State private var 已定位转录密钥 = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -252,8 +278,14 @@ struct 设置与备份弹窗: View {
                                          列表高度: min(304, max(76, 可用高度 - 268)), 关闭: 关闭恢复,
                                          显示覆盖警示: { 滚动.scrollTo(本地备份恢复.覆盖警示位置) }),
                             打开恢复: 打开恢复),
-                         恢复中: 恢复中)
+                         恢复中: 恢复中, 保存转录密钥: 保存转录密钥,
+                         取消转录密钥: 保存转录密钥 == nil ? nil : 关闭)
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { 内容高度 = $0 }
+                }
+                .onChange(of: 内容高度) { _, 高度 in
+                    guard 保存转录密钥 != nil, !已定位转录密钥, let 高度, 高度 > 0 else { return }
+                    已定位转录密钥 = true
+                    滚动.scrollTo(应用设置.转录密钥位置, anchor: .bottom)
                 }
             }
             .frame(height: min(内容高度 ?? .infinity, max(0, 可用高度 - 76)))
@@ -268,7 +300,9 @@ struct 设置与备份弹窗: View {
                 .shadow(color: .black.opacity(0.3), radius: 14, y: 8)
         }
         .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(设置配色.边框).allowsHitTesting(false) }
-        .onAppear { DispatchQueue.main.async { 关闭聚焦 = true } }
+        .onAppear {
+            if 保存转录密钥 == nil { DispatchQueue.main.async { 关闭聚焦 = true } }
+        }
         .onExitCommand(perform: 恢复中 ? nil : 关闭)
     }
 }

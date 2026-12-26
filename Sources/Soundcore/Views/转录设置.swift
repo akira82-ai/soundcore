@@ -4,6 +4,8 @@ import SwiftUI
 struct 转录设置表单: View {
     let 转录: 转录控制器
     var 在工作台设置 = false
+    var 回车保存 = false
+    var 保存完成: (() -> Void)?
     let 关闭: () -> Void
     @State private var 输入 = ""
     @State private var 保存错误: String?
@@ -55,6 +57,7 @@ struct 转录设置表单: View {
                     .buttonStyle(备份面板按钮样式(主要: true))
                     .弹窗键盘按钮(执行: 保存)
                     .modifier(设置焦点线())
+                    .keyboardShortcut(回车保存 ? .defaultAction : nil)
                     .disabled(!可保存)
             } else {
                 Button("取消", action: 取消).keyboardShortcut(.cancelAction)
@@ -84,7 +87,8 @@ struct 转录设置表单: View {
     private func 保存() {
         do {
             try 转录.保存密钥(输入)
-            取消()
+            输入 = ""
+            (保存完成 ?? 关闭)()
         } catch {
             保存错误 = error.localizedDescription
         }

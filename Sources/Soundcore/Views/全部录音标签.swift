@@ -14,10 +14,11 @@ struct 全部录音标签: View {
     @State private var 勾选: Set<String> = []
     @State private var 确认删除 = false
     @State private var 错误: String?
+    @State private var 悬停: String?
     @FocusState private var 搜索聚焦: Bool
 
-    private let 次要色 = Color(red: 89 / 255, green: 103 / 255, blue: 122 / 255)
-    private let 边框色 = Color(red: 218 / 255, green: 228 / 255, blue: 244 / 255)
+    private let 次要色 = 工作台配色.次要文字
+    private let 边框色 = 工作台配色.边线
 
     var body: some View {
         let 关键词 = 整理.标签标识(搜索)
@@ -28,34 +29,29 @@ struct 全部录音标签: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("关闭", action: 关闭)
-                    .buttonStyle(.plain)
-                    .frame(width: 48, height: 32)
-                    .background(.white, in: RoundedRectangle(cornerRadius: 7))
-                    .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(边框色).allowsHitTesting(false) }
+                    .buttonStyle(备份面板按钮样式(水平内距: 12))
                     .弹窗键盘按钮(执行: 关闭)
+                    .modifier(设置焦点线())
                     .keyboardShortcut(.cancelAction)
             }
             .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16))
-            TextField("搜索标签", text: $搜索)
+            TextField("搜索标签", text: $搜索, prompt: Text("搜索标签").foregroundStyle(次要色))
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 8)
                 .frame(height: 34)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 7)
-                        .strokeBorder(搜索聚焦 ? 备份配色.蓝色 : 边框色, lineWidth: 搜索聚焦 ? 2 : 1)
-                        .allowsHitTesting(false)
-                }
+                .弹窗焦点边线(搜索聚焦, 边框: 边框色)
+                .focused($搜索聚焦)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
-                .focused($搜索聚焦)
             HStack {
                 Text("已选 \(勾选.count) 个").foregroundStyle(次要色)
                 Spacer()
                 Button("删除标签") { 确认删除 = true }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Color(red: 161 / 255, green: 39 / 255, blue: 34 / 255))
+                    .foregroundStyle(设置配色.警示文字)
                     .opacity(勾选.isEmpty ? 0.5 : 1)
                     .弹窗键盘按钮 { 确认删除 = true }
+                    .modifier(设置焦点线(圆角: 4))
                     .disabled(勾选.isEmpty)
             }
             .font(.system(size: 12))
@@ -79,7 +75,8 @@ struct 全部录音标签: View {
         }
         .padding(.bottom, 10)
         .frame(width: 422)
-        .background(.white, in: RoundedRectangle(cornerRadius: 14))
+        .foregroundStyle(工作台配色.正文)
+        .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(边框色).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.22), radius: 30, y: 16)
         .accessibilityElement(children: .contain)
@@ -111,24 +108,30 @@ struct 全部录音标签: View {
             }
             .toggleStyle(.checkbox)
             .弹窗键盘按钮 { 已选.wrappedValue.toggle() }
+            .modifier(设置焦点线(圆角: 4))
             Text(数量, format: .number)
                 .font(.system(size: 12)).monospacedDigit().foregroundStyle(次要色)
                 .frame(minWidth: 28, alignment: .trailing)
             Button("查看内容") { 查看(名称) }
                 .buttonStyle(.plain)
                 .font(.system(size: 12))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(工作台配色.辅助操作)
                 .frame(width: 56)
                 .opacity(数量 > 0 ? 1 : 0)
                 .弹窗键盘按钮 { 查看(名称) }
+                .modifier(设置焦点线(圆角: 4))
                 .disabled(数量 == 0)
                 .accessibilityHidden(数量 == 0)
                 .accessibilityLabel("查看\(名称)的关联内容")
         }
         .padding(.horizontal, 8)
         .frame(height: 36)
-        .background(勾选.contains(名称) ? Color(red: 232 / 255, green: 241 / 255, blue: 1) : .clear,
+        .background(勾选.contains(名称) || 悬停 == 名称 ? 工作台配色.选中 : .clear,
                     in: RoundedRectangle(cornerRadius: 6))
+        .onHover { 正在悬停 in
+            if 正在悬停 { 悬停 = 名称 }
+            else if 悬停 == 名称 { 悬停 = nil }
+        }
     }
 
     private func 删除() {
