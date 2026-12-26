@@ -68,6 +68,9 @@ struct 录音回听: View {
     let 内容宽度: CGFloat
     let 边距: CGFloat
     let 处理下一条: (() -> Void)?
+    let 来自待处理: Bool
+    let 队列: [录音整理队列.条目]?
+    let 打开队列录音: (本机录音库.条目) -> Void
     let 录制信息: String
     let 录音状态: String
     let 文件: URL
@@ -110,6 +113,7 @@ struct 录音回听: View {
     @State private var 原文命中序号: Int?
     @State private var 待定位原文: 原文命中?
     @Environment(\.accessibilityReduceMotion) private var 减少动态效果
+    @FocusState private var 整理流转聚焦: Bool
     @State private var 编辑索引: Int?
     @State private var 编辑文字 = ""
     @State private var 展开切片: Int?
@@ -177,17 +181,8 @@ struct 录音回听: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .bottom) { 边线色.frame(height: 1) }
             .padding(.horizontal, 边距)
-            if 减少动态效果 {
-                页签正文
-            } else {
-                页签正文.keyframeAnimator(initialValue: 1.0, trigger: 当前页签) { 视图, 进度 in
-                    视图.opacity(0.6 + 0.4 * 进度).offset(y: 4 * (1 - 进度))
-                } keyframes: { _ in
-                    MoveKeyframe(0)
-                    LinearKeyframe(1, duration: 0.20, timingCurve: .easeOut)
-                }
-            }
-            if let 处理下一条 {
+            正文与队列
+            if !来自待处理, let 处理下一条 {
                 Button("处理下一条 →", action: 处理下一条)
                     .padding(.horizontal, 边距)
             }
@@ -246,6 +241,90 @@ struct 录音回听: View {
         .task(id: 回听.正在播放) { await 回听.更新播放进度() }
     }
 
+    private var 正文与队列: some View {
+        let 紧凑 = 窗口宽度 <= 850
+        return VStack(alignment: .leading, spacing: 9) {
+            if 紧凑, let 队列 {
+                录音整理队列(条目列表: 队列, 当前录音: 编号, 紧凑: true, 打开: 切换队列录音)
+            }
+            HStack(alignment: .top, spacing: 14) {
+                Group {
+                    if 减少动态效果 {
+                        页签正文
+                    } else {
+                        页签正文.keyframeAnimator(initialValue: 1.0, trigger: 当前页签) { 视图, 进度 in
+                            视图.opacity(0.6 + 0.4 * 进度).offset(y: 4 * (1 - 进度))
+                        } keyframes: { _ in
+                            MoveKeyframe(0)
+                            LinearKeyframe(1, duration: 0.20, timingCurve: .easeOut)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                if !紧凑, let 队列 {
+                    录音整理队列(条目列表: 队列, 当前录音: 编号, 紧凑: false, 打开: 切换队列录音)
+                        .frame(width: 200)
+                }
+            }
+        }
+        .padding(.horizontal, 边距)
+    }
+
+    private var 后续整理页: 页签? {
+        let 待整理 = 整理.待整理(编号, 转录.文字稿列表[编号])
+        if 当前页签 == .文字稿, 待整理.contains(.摘要) { return .摘要 }
+        if 当前页签 != .待办, 待整理.contains(.待办) { return .待办 }
+        if 当前页签 == .待办, !待整理.contains(.待办), 待整理.contains(.摘要) { return .摘要 }
+        return nil
+    }
+
+    @ViewBuilder
+    private var 整理流转栏: some View {
+        if let 处理下一条 {
+            整理流转按钮("处理下一条") {
+                guard 保存当前内容() else { return }
+                处理下一条()
+            }
+        } else if let 后续整理页 {
+            整理流转按钮("继续整理") {
+                guard 保存当前内容() else { return }
+                当前页签 = 后续整理页
+                事项焦点 = .页签(后续整理页.rawValue)
+            }
+        }
+    }
+
+    private func 整理流转按钮(_ 标题: String, 执行: @escaping () -> Void) -> some View {
+        Button(action: 执行) {
+            HStack(spacing: 4) {
+                Text(标题)
+                Image(systemName: "arrow.right").accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(状态栏按钮样式(主操作: true))
+        .弹窗键盘按钮(执行: 执行)
+        .focused($整理流转聚焦)
+        .弹窗焦点边线(整理流转聚焦, 圆角: 6)
+    }
+
+    private func 保存当前内容() -> Bool {
+        switch 当前页签 {
+        case .摘要: 自动保存摘要()
+        case .待办: 保存事项正文()
+        case .文字稿: 自动保存正文()
+        }
+    }
+
+    private func 切换队列录音(_ 录音: 本机录音库.条目) {
+        guard 保存当前内容() else { return }
+        if 录音.id == 编号 {
+            let 待整理 = 整理.待整理(编号, 转录.文字稿列表[编号])
+            当前页签 = 待整理.first.map { $0 == .摘要 ? .摘要 : .待办 } ?? .文字稿
+        } else {
+            打开队列录音(录音)
+        }
+    }
+
     private func 准备回听() {
         let 本次位置 = 位置记录.进入(编号, 库版本: 库版本, 详情标识: 详情标识)
         实播音频 = .init(文件: 文件)
@@ -293,7 +372,6 @@ struct 录音回听: View {
                     整理内容(当前页签 == .摘要 ? .摘要 : .待办)
                         .id(当前页签)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 边距)
                         .padding(.bottom, 12)
                 }
                 .task(id: 搜索定位序号) {
@@ -471,7 +549,7 @@ struct 录音回听: View {
                     }
                 }
             }
-            if 初始整理页 != nil && 整理.待整理(编号, 稿).contains(其他) {
+            if !来自待处理 && 初始整理页 != nil && 整理.待整理(编号, 稿).contains(其他) {
                 Button("去\(其他.显示名称)") {
                     guard 类型 != .待办 || 保存事项正文() else { return }
                     当前页签 = 其他 == .摘要 ? .摘要 : .待办
@@ -786,7 +864,6 @@ struct 录音回听: View {
                 Spacer(minLength: 0)
             }
         }
-        .padding(.horizontal, 边距)
         .padding(.bottom, 10)
         .frame(maxHeight: .infinity, alignment: .topLeading)
         .onChange(of: 稿?.段落列表) { 更新原文命中(关键词: 页内关键词) }
@@ -1321,8 +1398,11 @@ struct 录音回听: View {
         @ViewBuilder _ 说明视图: () -> 说明, @ViewBuilder 操作: () -> 操作组
     ) -> some View {
         let 说明 = 说明视图().fixedSize(horizontal: false, vertical: true)
-        let 按钮 = HStack(spacing: 6, content: 操作)
-            .buttonStyle(状态栏按钮样式())
+        let 按钮 = HStack(spacing: 6) {
+            if 来自待处理 { 整理流转栏 }
+            操作()
+        }
+        .buttonStyle(状态栏按钮样式())
         let 背景 = RoundedRectangle(cornerRadius: 8)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {

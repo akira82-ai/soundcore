@@ -6,6 +6,27 @@ import Testing
 
 private let 编号: UInt32 = 1_794_449_364
 
+@Test @MainActor func 待处理录音按列表顺序接着走并在末尾回绕() throws {
+    let 目录 = try 临时录音目录()
+    defer { 用完就删(目录) }
+    let 索引 = """
+    [
+        {"编号": 1, "开始时间": 810000060, "时长": 40, "标记": []},
+        {"编号": 2, "开始时间": 810000060, "时长": 50, "标记": []},
+        {"编号": 3, "开始时间": 810000000, "时长": 30, "标记": []},
+        {"编号": 4, "开始时间": 809999940, "时长": 40, "标记": []}
+    ]
+    """
+    try Data(索引.utf8).write(to: 目录.appendingPathComponent("录音索引.json"))
+    let 录音匣 = try 录音匣控制器(录音库: 本机录音库(目录: 目录))
+    let 待处理: Set<UInt32> = [1, 3, 4]
+    #expect(录音匣.下一条待处理(当前: 2, 按时长: false, 待处理编号: 待处理)?.id == 3)
+    #expect(录音匣.下一条待处理(当前: 2, 按时长: true, 待处理编号: 待处理)?.id == 1)
+    #expect(录音匣.下一条待处理(当前: 1, 按时长: true, 待处理编号: [3, 4])?.id == 4)
+    #expect(录音匣.下一条待处理(当前: 4, 按时长: false, 待处理编号: [1, 3])?.id == 1)
+    #expect(录音匣.下一条待处理(当前: 4, 按时长: false, 待处理编号: []) == nil)
+}
+
 private func 临时录音目录() throws -> URL {
     let 目录 = FileManager.default.temporaryDirectory.appendingPathComponent("录音库测试-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: 目录, withIntermediateDirectories: true)

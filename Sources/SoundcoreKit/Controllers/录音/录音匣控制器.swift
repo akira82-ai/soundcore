@@ -92,6 +92,16 @@ public final class 录音匣控制器 {
             .sorted { $0.时长 > $1.时长 }
     }
 
+    package func 下一条待处理(当前: UInt32, 按时长: Bool, 待处理编号: Set<UInt32>) -> 本机录音库.条目? {
+        guard !待处理编号.isEmpty else { return nil }
+        // 当前录音整理完成后仍参与定位，才能从原来的位置继续。
+        let 顺序 = 按时长 ? 按时长排序(搜索: "", 仅加星: false)
+            : 分组(搜索: "", 仅加星: false).flatMap(\.录音)
+        guard let 当前索引 = 顺序.firstIndex(where: { $0.id == 当前 }) else { return nil }
+        return 顺序.suffix(from: 当前索引 + 1).first { 待处理编号.contains($0.id) }
+            ?? 顺序.prefix(当前索引).first { 待处理编号.contains($0.id) }
+    }
+
     private func 匹配录音(
         搜索: String, 仅加星: Bool, 已删除: Bool, 包含: (本机录音库.条目) -> Bool,
         补充匹配: (本机录音库.条目) -> Bool
