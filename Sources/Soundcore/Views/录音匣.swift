@@ -84,6 +84,7 @@ struct 录音匣: View {
     @State private var 继续回听进度: 本机录音库.回听进度?
     private enum 列表焦点: Hashable {
         case 标题, 返回, 队列, 移入回收站, 录音(UInt32), 转录操作(UInt32), 标签结果(整理控制器.键)
+        case 标签筛选(整理控制器.类型?)
     }
 
     @FocusState private var 焦点: 列表焦点?
@@ -140,14 +141,20 @@ struct 录音匣: View {
             ? 控制器.按时长排序(搜索: "", 仅加星: 仅加星, 已删除: 回收站, 包含: 包含)
             : 分组.flatMap(\.录音)
         let 标签结果 = 当前标签.map { 标签 in
-            列表.flatMap { 录音 in
-                整理控制器.类型.allCases.compactMap { 类型 -> 整理控制器.键? in
+            let 标识 = 整理.标签标识(标签)
+            return 列表.flatMap { 录音 in
+                整理控制器.类型.allCases.compactMap { 类型 -> 标签内容? in
                     let 键 = 整理控制器.键(录音.编号, 类型)
-                    return (标签筛选 == nil || 标签筛选 == 类型) && 整理.标签(键).contains { 整理.标签标识($0) == 整理.标签标识(标签) } ? 键 : nil
+                    guard 整理.已有(键),
+                          整理.标签(键).contains(where: { 整理.标签标识($0) == 标识 }) else { return nil }
+                    return 标签内容(录音: 录音, 键: 键)
                 }
             }
         }
-        let 当前条目编号 = Set(标签结果?.map(\.编号) ?? 列表.map(\.编号))
+        let 标签类型 = Set(标签结果?.map(\.键.类型) ?? [])
+        let 有效筛选 = 标签筛选.flatMap { 标签类型.contains($0) ? $0 : nil }
+        let 已筛选标签结果 = 标签结果?.filter { 有效筛选 == nil || $0.键.类型 == 有效筛选 }
+        let 当前条目编号 = Set(已筛选标签结果?.map(\.录音.编号) ?? 列表.map(\.编号))
         let 来源 = 回收站 && !从搜索打开 ? 控制器.回收站 : 控制器.所有录音
         let 条目 = 详情编号.flatMap { 编号 in 来源.first { $0.编号 == 编号 } }
         let 在详情 = 条目 != nil
@@ -174,7 +181,8 @@ struct 录音匣: View {
                                待处理队列: 待处理详情 ? 列表 : nil,
                                窗口宽度: 几何.size.width, 边距: 边距, 内容宽度: 主区宽度 - 2 * 边距)
                         } else {
-                            列表页面(列表, 分组: 分组, 标签结果: 标签结果, 状态: 录音状态, 计数: 状态计数,
+                            列表页面(列表, 分组: 分组, 标签结果: 已筛选标签结果, 标签总数: 标签结果?.count,
+                                 标签类型: 标签类型, 有效筛选: 有效筛选, 状态: 录音状态, 计数: 状态计数,
                                  窗口宽度: 几何.size.width, 主区宽度: 主区宽度)
                         }
                     }
@@ -188,7 +196,7 @@ struct 录音匣: View {
                             case .录音(let 编号):
                                 焦点 = 当前条目编号.contains(编号) ? 返回焦点 : .标题
                             case .标签结果(let 键):
-                                焦点 = 标签结果?.contains(键) == true ? 返回焦点 : .标题
+                                焦点 = 已筛选标签结果?.contains(where: { $0.键 == 键 }) == true ? 返回焦点 : .标题
                             default:
                                 焦点 = 返回焦点
                             }
@@ -234,6 +242,12 @@ struct 录音匣: View {
         }
         .onChange(of: 当前弹窗) { 原弹窗, 新弹窗 in
             if let 原弹窗, 新弹窗 == nil { 恢复弹窗入口焦点(原弹窗) }
+        }
+        .onChange(of: 标签类型) { _, 类型 in
+            if let 标签筛选, !类型.contains(标签筛选) {
+                self.标签筛选 = nil
+                if 焦点 == .标签筛选(标签筛选) { 焦点 = .标签筛选(nil) }
+            }
         }
         .background(工作台配色.主区)
         .font(字体(14))
@@ -413,8 +427,26 @@ struct 录音匣: View {
             范围按钮(.加星)
             范围按钮(.已删除)
             横线.padding(.top, 2).accessibilityHidden(true)
-            Text("标签").font(字体(14, .semibold)).foregroundStyle(次要色)
-                .padding(.leading, 9)
+            HStack {
+                Text("标签").font(字体(14, .semibold)).foregroundStyle(次要色)
+                Spacer()
+                let 打开 = { 当前弹窗 = .全部标签 }
+                Button(action: 打开) {
+                    Image(systemName: "gearshape")
+                        .font(字体(15))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(工作台配色.辅助操作)
+                .accessibilityLabel("管理标签")
+                .help("管理标签")
+                .弹窗键盘按钮(执行: 打开)
+                .focused($全部标签聚焦)
+                .弹窗焦点边线(全部标签聚焦)
+            }
+            .padding(.leading, 9)
+            .padding(.trailing, 4)
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(可见标签, id: \.self) { 标签 in
@@ -433,16 +465,6 @@ struct 录音匣: View {
                         .background(当前标签 == 标签 ? 选中行色 : .clear, in: RoundedRectangle(cornerRadius: 7))
                         .accessibilityAddTraits(当前标签 == 标签 ? .isSelected : [])
                     }
-                    Button {
-                        当前弹窗 = .全部标签
-                    } label: {
-                        Text("查看全部").foregroundStyle(强调色).padding(.horizontal, 10)
-                            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .弹窗键盘按钮 { 当前弹窗 = .全部标签 }
-                    .focused($全部标签聚焦)
                 }
                 .font(字体(12))
             }
@@ -621,29 +643,45 @@ struct 录音匣: View {
         重置范围()
     }
 
-    private var 标签筛选栏: some View {
+    private struct 标签内容: Identifiable {
+        let 录音: 本机录音库.条目
+        let 键: 整理控制器.键
+        var id: 整理控制器.键 { 键 }
+    }
+
+    private func 标签筛选栏(_ 类型: Set<整理控制器.类型>, 选中: 整理控制器.类型?) -> some View {
         HStack {
-            标签筛选按钮(nil, 标题: "全部")
-            标签筛选按钮(.摘要, 标题: "摘要")
-            标签筛选按钮(.待办, 标题: "关键事项")
+            标签筛选按钮(nil, 选中: 选中)
+            ForEach(整理控制器.类型.allCases.filter { 类型.contains($0) }, id: \.self) {
+                标签筛选按钮($0, 选中: 选中)
+            }
             Spacer()
         }
         .padding(8)
         .overlay(alignment: .bottom) { 横线 }
     }
 
-    private func 标签筛选按钮(_ 类型: 整理控制器.类型?, 标题: String) -> some View {
-        Button { 标签筛选 = 类型; 选中结果 = nil; 重置范围() } label: {
-            Text(标题).padding(.horizontal, 7).padding(.vertical, 3)
+    private func 标签筛选按钮(_ 类型: 整理控制器.类型?, 选中: 整理控制器.类型?) -> some View {
+        let 执行 = {
+            标签筛选 = 类型
+            重置范围()
+        }
+        return Button(action: 执行) {
+            Text(类型?.显示名称 ?? "全部").padding(.horizontal, 7).padding(.vertical, 3)
         }
         .buttonStyle(.plain)
-        .background(标签筛选 == 类型 ? 选中行色 : .clear, in: RoundedRectangle(cornerRadius: 6))
-        .accessibilityAddTraits(标签筛选 == 类型 ? .isSelected : [])
+        .background(选中 == 类型 ? 选中行色 : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .弹窗键盘按钮(执行: 执行)
+        .focused($焦点, equals: .标签筛选(类型))
+        .弹窗焦点边线(焦点 == .标签筛选(类型), 圆角: 6)
+        .accessibilityAddTraits(选中 == 类型 ? .isSelected : [])
     }
 
     private func 标签结果行(_ 录音: 本机录音库.条目, 键: 整理控制器.键) -> some View {
         let 结果 = 整理.结果列表[录音.编号]
-        let 预览 = 键.类型 == .摘要 ? 结果?.摘要 : "\(结果?.待办列表?.count ?? 0) 项关键事项"
+        let 预览 = 键.类型 == .摘要
+            ? 结果?.摘要.map { String($0.prefix(while: { !$0.isNewline })) } ?? ""
+            : "\(结果?.待办列表?.count ?? 0) 项关键事项"
         return Button {
             选中结果 = 键
             返回偏移 = 当前滚动.偏移
@@ -660,9 +698,9 @@ struct 录音匣: View {
                     }
                 }
                 HStack(spacing: 5) {
-                    Text(键.类型.显示名称).padding(.horizontal, 4)
-                        .background(侧栏底色, in: RoundedRectangle(cornerRadius: 4))
-                    Text(预览 ?? "").lineLimit(1)
+                    Text(键.类型.显示名称).fontWeight(.semibold)
+                        .foregroundStyle(强调色).fixedSize()
+                    Text(预览).lineLimit(1)
                 }
                 .font(字体(12)).foregroundStyle(次要色)
             }
@@ -684,7 +722,8 @@ struct 录音匣: View {
 
     private func 列表页面(
         _ 列表: [本机录音库.条目], 分组: [(日期: 录音匣控制器.日期组, 录音: [本机录音库.条目])],
-        标签结果: [整理控制器.键]?, 状态: [UInt32: 范围], 计数: [范围: Int],
+        标签结果: [标签内容]?, 标签总数: Int?, 标签类型: Set<整理控制器.类型>, 有效筛选: 整理控制器.类型?,
+        状态: [UInt32: 范围], 计数: [范围: Int],
         窗口宽度: CGFloat, 主区宽度: CGFloat
     ) -> some View {
         let 边距 = 窗口宽度 <= 840 ? CGFloat(22) : min(52, 窗口宽度 * 0.04)
@@ -707,17 +746,15 @@ struct 录音匣: View {
                         .accessibilityAddTraits(.isHeader)
                         .focusable()
                         .focused($焦点, equals: .标题)
-                    Text(列表条数(标签结果: 标签结果, 录音数: 列表.count, 待转录: 计数[.未转录, default: 0]))
+                    Text(列表条数(标签总数: 标签总数, 录音数: 列表.count, 待转录: 计数[.未转录, default: 0]))
                         .font(字体(13))
                         .foregroundStyle(次要色)
                 }
                 .padding(.bottom, 20)
                 if let 标签结果 {
-                    标签筛选栏
-                    ForEach(标签结果, id: \.self) { 键 in
-                        if let 录音 = 列表.first(where: { $0.编号 == 键.编号 }) {
-                            标签结果行(录音, 键: 键)
-                        }
+                    标签筛选栏(标签类型, 选中: 有效筛选)
+                    ForEach(标签结果) { 内容 in
+                        标签结果行(内容.录音, 键: 内容.键)
                     }
                     if 标签结果.isEmpty { 空列表("没有关联内容") }
                 } else {
@@ -841,8 +878,8 @@ struct 录音匣: View {
         .accessibilityHidden(true)
     }
 
-    private func 列表条数(标签结果: [整理控制器.键]?, 录音数: Int, 待转录: Int) -> String {
-        if let 标签结果 { return "\(标签结果.count) 份关联内容" }
+    private func 列表条数(标签总数: Int?, 录音数: Int, 待转录: Int) -> String {
+        if let 标签总数 { return "\(标签总数) 份关联内容" }
         if 显示库内页签 && 当前范围 == .全部 { return "\(录音数) 条录音 · \(待转录) 条待转录" }
         return "\(录音数) 条录音"
     }

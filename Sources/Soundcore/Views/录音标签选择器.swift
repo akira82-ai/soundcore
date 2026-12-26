@@ -39,33 +39,12 @@ struct 录音标签选择器: View {
         let 可用建议 = 建议.filter { !已选标识.contains(整理.标签标识($0)) }
 
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("\(键.类型.显示名称)标签")
-                        .font(.custom("PingFang SC", size: 16).weight(.semibold))
-                        .frame(minHeight: 25)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(录音名)
-                        .font(.custom("PingFang SC", size: 12))
-                        .foregroundStyle(次要色)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(minHeight: 19)
-                }
+            Text("\(键.类型.显示名称)标签 · \(录音名)")
+                .font(.custom("PingFang SC", size: 16).weight(.semibold))
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button(action: 关闭) {
-                    Text("完成")
-                        .padding(.horizontal, 9)
-                        .frame(height: 32)
-                        .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 7))
-                        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(边线色).allowsHitTesting(false) }
-                }
-                .buttonStyle(.plain)
-                .弹窗键盘按钮(执行: 关闭)
-                .modifier(设置焦点线())
-                .keyboardShortcut(.cancelAction)
-                .fixedSize()
-            }
-            .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16))
+                .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16))
 
             HStack(spacing: 6) {
                 TextField("搜索或新建标签", text: Binding(get: { 搜索 }, set: { 新值 in
@@ -107,6 +86,12 @@ struct 录音标签选择器: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         Color.clear.frame(height: 0).id("标签选择器顶部").accessibilityHidden(true)
+                        if 可选.isEmpty {
+                            Text("没有匹配的标签")
+                                .font(.system(size: 13))
+                                .foregroundStyle(次要色)
+                                .padding(8)
+                        }
                         ForEach(可选, id: \.self) { 名称 in
                             let 新标签 = 新建 && 名称 == 输入
                             let 已添加 = 已选标识.contains(整理.标签标识(名称))
@@ -122,8 +107,7 @@ struct 录音标签选择器: View {
                 }
                 .onChange(of: 搜索) { 代理.scrollTo("标签选择器顶部", anchor: .top) }
             }
-            .frame(minHeight: 0, maxHeight: 225)
-            .layoutPriority(-1)
+            .frame(height: min(225, max(行高, 可用尺寸.height - 230)))
 
             if 显示建议 {
                 边线色.frame(height: 1).accessibilityHidden(true)
@@ -162,13 +146,26 @@ struct 录音标签选择器: View {
             }
 
             边线色.frame(height: 1).accessibilityHidden(true)
-            Text(错误 ?? 反馈 ?? (输入.count > 5 ? "标签名称最多 5 个字" : "已添加 \(已选.count) 个标签"))
-                .font(.custom("PingFang SC", size: 12))
-                .foregroundStyle(错误 == nil ? 次要色 : 设置配色.警示文字)
-                .frame(minHeight: 19)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+            HStack(spacing: 12) {
+                Text(错误 ?? 反馈 ?? (输入.count > 5 ? "标签名称最多 5 个字" : "已添加 \(已选.count) 个标签"))
+                    .font(.custom("PingFang SC", size: 12))
+                    .foregroundStyle(错误 == nil ? 次要色 : 设置配色.警示文字)
+                    .frame(minHeight: 19)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: 关闭) {
+                    Text("完成")
+                        .padding(.horizontal, 9)
+                        .frame(height: 32)
+                        .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 7))
+                        .overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(边线色).allowsHitTesting(false) }
+                }
+                .buttonStyle(.plain)
+                .弹窗键盘按钮(执行: 关闭)
+                .modifier(设置焦点线())
+                .fixedSize()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
         .font(.custom("PingFang SC", size: 14))
         .foregroundStyle(工作台配色.正文)
@@ -179,6 +176,10 @@ struct 录音标签选择器: View {
         .shadow(color: .black.opacity(0.25), radius: 30, y: 20)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(键.类型.显示名称)标签")
+        .onKeyPress(.escape) {
+            关闭()
+            return .handled
+        }
         .onAppear {
             DispatchQueue.main.async { 搜索聚焦 = true }
         }

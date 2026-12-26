@@ -32,7 +32,6 @@ struct 全部录音标签: View {
                     .buttonStyle(备份面板按钮样式(水平内距: 12))
                     .弹窗键盘按钮(执行: 关闭)
                     .modifier(设置焦点线())
-                    .keyboardShortcut(.cancelAction)
             }
             .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16))
             TextField("搜索标签", text: $搜索, prompt: Text("搜索标签").foregroundStyle(次要色))
@@ -80,6 +79,11 @@ struct 全部录音标签: View {
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(边框色).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.22), radius: 30, y: 16)
         .accessibilityElement(children: .contain)
+        .onKeyPress(.escape) {
+            guard !确认删除, 错误 == nil else { return .ignored }
+            关闭()
+            return .handled
+        }
         .onAppear { DispatchQueue.main.async { 搜索聚焦 = true } }
         .alert("删除已选的 \(勾选.count) 个标签？", isPresented: $确认删除) {
             Button("取消", role: .cancel) { }
