@@ -190,7 +190,7 @@ struct 录音回听: View {
             .padding(.horizontal, 边距)
             .padding(.top, 只读 ? 8 : 0)
             正文与队列
-                .padding(.top, 只读 ? 14 : 0)
+                .padding(.top, 只读 ? (当前页签 == .文字稿 ? 23 : 14) : 0)
             if !只读, !来自待处理, let 处理下一条 {
                 Button("处理下一条 →", action: 处理下一条)
                     .padding(.horizontal, 边距)
@@ -894,7 +894,11 @@ struct 录音回听: View {
         return VStack(alignment: .leading, spacing: 9) {
             if 只读 {
                 if 稿?.有文字 != true {
-                    Text(页签.文字稿.空状态).font(.system(size: 12)).foregroundStyle(次要色)
+                    Text(页签.文字稿.空状态)
+                        .font(.custom("PingFang SC", fixedSize: 14))
+                        .foregroundStyle(工作台配色.次要文字)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 34)
                 }
             } else {
                 转录状态栏(稿: 稿, 工作: 工作)
@@ -950,6 +954,7 @@ struct 录音回听: View {
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(文字稿强调色)
                 .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 只读 ? 4 : 0)
             HStack(spacing: 4) {
                 TextField("输入关键词", text: Binding(get: { 原文查询 }, set: { 更新原文查询($0) }))
                     .textFieldStyle(.plain)
@@ -965,7 +970,7 @@ struct 录音回听: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(height: 29)
+            .frame(height: 只读 ? 33 : 29)
             .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 8))
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(边线色).allowsHitTesting(false) }
             if !页内关键词.isEmpty {
@@ -1007,7 +1012,7 @@ struct 录音回听: View {
         let 高度 = min(列表高限, CGFloat(max(0, 32 * 行数 - 4)))
         return VStack(alignment: .leading, spacing: 5) {
             原文搜索栏
-            边线色.frame(height: 1).padding(.vertical, 3).accessibilityHidden(true)
+            边线色.frame(height: 1).padding(.vertical, 只读 ? 4 : 3).accessibilityHidden(true)
             Text("段落导航")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(文字稿强调色)
@@ -1060,7 +1065,7 @@ struct 录音回听: View {
                 .padding(.top, 1)
             }
         }
-        .padding(12)
+        .padding(只读 ? 13 : 12)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(工作台配色.导航, in: RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(边线色).allowsHitTesting(false) }
@@ -1107,10 +1112,13 @@ struct 录音回听: View {
     }
 
     private func 正文段落标题(_ 标题: String) -> some View {
-        Text(标题).font(.system(size: 13, weight: .semibold))
+        Text(标题).font(.system(size: 只读 ? 12 : 13, weight: 只读 ? .bold : .semibold))
+            .foregroundStyle(只读 ? 工作台配色.次级正文 : .primary)
             .accessibilityAddTraits(.isHeader)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 9)
+            .padding(.top, 只读 ? 17 : 0)
+            .padding(.bottom, 只读 ? 17 : 0)
     }
 
     private func 文字稿阅读块(_ 稿: 转录控制器.文字稿, 阅读块: [转录控制器.文字稿.阅读块],
@@ -1118,10 +1126,13 @@ struct 录音回听: View {
         let 主题 = 稿.主题列表 ?? []
         let 主题起点 = Dictionary(主题.enumerated().map { ($0.element.start, $0.offset) },
                                 uniquingKeysWith: { 首项, _ in 首项 })
-        return LazyVStack(alignment: .leading, spacing: 4) {
+        return LazyVStack(alignment: .leading, spacing: 只读 ? 7 : 4) {
             ForEach(阅读块, id: \.切片.lowerBound) { 块 in
                 let 索引 = 块.切片.lowerBound
                 let 主题索引 = 主题起点[索引]
+                let 只读高亮 = 只读 && 块.切片.contains {
+                    稿.段落列表[$0].开始帧 == (当前段落帧 ?? 稿.段落列表.first?.开始帧)
+                }
                 VStack(alignment: .leading, spacing: 0) {
                     if let 主题索引 {
                         let 下组起点 = 主题.dropFirst(主题索引 + 1).first?.start ?? 稿.段落列表.count
@@ -1161,6 +1172,8 @@ struct 录音回听: View {
                         合并正文(块, 稿: 稿, 可编辑: 可编辑, 滚动: 滚动)
                     }
                 }
+                .padding(.top, 只读 ? 10 : 0)
+                .background(只读高亮 ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 10))
                 .coordinateSpace(name: 阅读块坐标(帧: 稿.段落列表[索引].开始帧))
                 .id(稿.段落列表[索引].开始帧)
             }
@@ -1319,15 +1332,16 @@ struct 录音回听: View {
                                         高亮整行: Bool = true, @ViewBuilder 正文: () -> 内容) -> some View {
         let 秒 = Double(段.开始帧) / 采样率
         let 已定位 = 当前段落帧 == 段.开始帧
+        let 高亮边线 = 高亮整行 && (已定位 || (只读 && 当前段落帧 == nil && 段.开始帧 == 转录.文字稿列表[编号]?.段落列表.first?.开始帧))
         return HStack(alignment: .top, spacing: 8) {
             Color.clear.frame(width: 60, height: 22).accessibilityHidden(true)
             正文()
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 11)
+                .padding(.leading, 只读 ? 13 : 11)
                 .overlay(alignment: .leading) {
                     Rectangle()
-                        .fill(已定位 && 高亮整行 ? 工作台配色.强调 : 边线色)
+                        .fill(高亮边线 ? 工作台配色.强调 : 边线色)
                         .frame(width: 2)
                         .allowsHitTesting(false)
                 }
@@ -1338,12 +1352,13 @@ struct 录音回听: View {
                 .fixedSize()
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
+                .frame(minHeight: 只读 ? 25 : nil)
                 .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 6))
                 .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(边线色) }
                 .frame(width: 60, alignment: .leading)
                 .frame(maxHeight: .infinity, alignment: .topTrailing)
             if 只读 {
-                时间标签.foregroundStyle(次要色)
+                时间标签.foregroundStyle(文字稿强调色)
             } else {
                 Button {
                     guard 回听.已就绪 else { return }
@@ -1360,7 +1375,7 @@ struct 录音回听: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 10)
-        .background(已定位 && 高亮整行 ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 10))
+        .background(!只读 && 已定位 && 高亮整行 ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 10))
     }
 
     @ViewBuilder
@@ -1398,7 +1413,11 @@ struct 录音回听: View {
     }
 
     private func 原文定位层(_ 文字: Text) -> some View {
-        文字.overlayPreferenceValue(Text.LayoutKey.self) { 布局 in
+        文字
+            .font(只读 ? .custom("PingFang SC", fixedSize: 14) : nil)
+            .lineSpacing(只读 ? 4.5 : 0)
+            .foregroundStyle(只读 ? 工作台配色.正文 : .primary)
+            .overlayPreferenceValue(Text.LayoutKey.self) { 布局 in
             if let 命中 = 待定位原文,
                let 正文布局 = 布局.first,
                let 行 = 正文布局.layout.first(where: { 行 in 行.contains { $0[原文命中.self] == 命中 } }) {
