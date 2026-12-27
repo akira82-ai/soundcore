@@ -30,15 +30,18 @@ import Testing
     let 临时路径 = 目录.appendingPathComponent("原结果")
     try FileManager.default.moveItem(at: 结果文件, to: 临时路径)
     try FileManager.default.createDirectory(at: 结果文件, withIntermediateDirectories: false)
+    let 原整理版本 = 整理.搜索版本
     #expect(throws: (any Error).self) { try 整理.编辑待办(1, 初始[0].id, 正文: "写入失败的改动") }
     #expect(整理.结果列表[1]?.待办列表?.first?.正文 == 初始[0].正文)
     #expect(throws: (any Error).self) { try 整理.删除待办(1, 初始[1].id) }
     #expect(整理.结果列表[1]?.待办列表?.count == 2)
     #expect(整理.草稿列表[键]?.内容.待办列表?.count == 2)
+    #expect(整理.搜索版本 == 原整理版本)
     try FileManager.default.removeItem(at: 结果文件)
     try FileManager.default.moveItem(at: 临时路径, to: 结果文件)
 
     try 整理.删除待办(1, 初始[1].id)
+    #expect(整理.搜索版本 != 原整理版本)
     #expect(整理.草稿列表[键]?.内容.待办列表?.map(\.id) == [初始[0].id])
     整理.确认(键, 稿: 稿)
     let 重开 = try 整理控制器(目录: 整理目录)
@@ -192,7 +195,9 @@ import Testing
     #expect(重开.结果列表[2]?.摘要 == "无文字稿也能手写")
     #expect(!重开.已过期(键, 稿))
 
+    let 原稿版本 = 转录.搜索版本
     try 转录.编辑(编号: 1, 段落: 0, 文字: "新版原话")
+    #expect(转录.搜索版本 != 原稿版本)
     let 当前稿 = 转录.文字稿列表[1]
     #expect(录音匣控制器.搜索文字稿(转录.文字稿列表, 关键词: "新版原话")[1]?.开始帧 == 0)
     #expect(录音匣控制器.搜索文字稿(转录.文字稿列表, 关键词: "旧原话").isEmpty)

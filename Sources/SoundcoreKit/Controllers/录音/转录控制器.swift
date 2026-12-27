@@ -93,7 +93,10 @@ public final class 转录控制器 {
         case 转录中, 失败(String)
     }
 
-    public private(set) var 文字稿列表: [UInt32: 文字稿] = [:]
+    public private(set) var 文字稿列表: [UInt32: 文字稿] = [:] {
+        didSet { 搜索版本 &+= 1 }
+    }
+    package private(set) var 搜索版本 = 0
     public private(set) var 任务列表: [UInt32: 文字稿] = [:]
     public private(set) var 请求过程: [UInt32: [String]] = [:]
     public private(set) var 状态列表: [UInt32: 状态] = [:]

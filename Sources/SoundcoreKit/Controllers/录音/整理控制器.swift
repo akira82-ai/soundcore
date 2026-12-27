@@ -53,7 +53,10 @@ public final class 整理控制器 {
         case 生成中, 候选(String), 失败(String)
     }
 
-    public private(set) var 结果列表: [UInt32: 结果] = [:]
+    public private(set) var 结果列表: [UInt32: 结果] = [:] {
+        didSet { 搜索版本 &+= 1 }
+    }
+    package private(set) var 搜索版本 = 0
     public private(set) var 草稿列表: [键: 草稿] = [:]
     public private(set) var 处理中: Set<键> = []
     public private(set) var 错误: [键: String] = [:]

@@ -1,82 +1,79 @@
+import AppKit
 import SoundcoreKit
 import SwiftUI
 
 struct 录音搜索框: View {
-    struct 命中: Sendable {
-        let 编号: UInt32
-        let 标题: String
-        let 片段: String
-        let 类别: String
-        var 页面: 整理控制器.类型? = nil
-        var 帧: Int64? = nil
-        var 事项: UUID? = nil
+    private struct 查询: Equatable {
+        let 关键词: String
+        let 录音: [本机录音库.条目]
+        let 整理版本: Int
+        let 文字稿版本: Int
     }
 
-    private struct 搜索资料: Sendable {
-        let 编号: UInt32
-        let 标题: String
-        let 标签: [String]
-        let 摘要: String?
-        let 事项: [(id: UUID, 正文: String)]
-        let 文字稿: 转录控制器.文字稿?
-    }
-
-    let 录音: [本机录音库.条目]
+    let 控制器: 录音匣控制器
     let 转录: 转录控制器
     let 整理: 整理控制器
     let 高度: CGFloat
     let 关闭: () -> Void
-    let 打开: (命中, String) -> Void
+    let 打开: (全局搜索.命中, String) -> Void
 
     @State private var 输入 = ""
-    @State private var 已搜索: String?
-    @State private var 结果: [命中] = []
-    @State private var 当前项 = 0
-    @FocusState private var 搜索聚焦: Bool
+    @State private var 已提交 = ""
+    @State private var 已返回: 查询?
+    @State private var 等待: 查询?
+    @State private var 结果: [全局搜索.命中] = []
+    @State private var 当前项: Int?
+    @State private var 搜索聚焦 = false
 
-    private var 关键词: String { 输入.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var 当前查询: 查询 {
+        let 录音 = 控制器.所有录音
+        return 查询(关键词: 已提交, 录音: 已提交.isEmpty ? Array(录音.prefix(20)) : 录音,
+                  整理版本: 已提交.isEmpty ? 0 : 整理.搜索版本,
+                  文字稿版本: 已提交.isEmpty ? 0 : 转录.搜索版本)
+    }
 
     var body: some View {
+        let 查询 = 当前查询
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("搜索全部内容").font(.title3.bold())
+                Text("搜索全部内容").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(action: 关闭) { Image(systemName: "xmark") }
                     .buttonStyle(.plain)
                     .弹窗键盘按钮(执行: 关闭)
                     .modifier(设置焦点线(圆角: 4))
-                    .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("关闭搜索")
             }
-            let 提示 = "搜索标题、标签、摘要、关键事项或文字稿"
-            TextField(提示, text: $输入, prompt: Text(提示).foregroundStyle(工作台配色.次要文字))
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 8)
-                .frame(height: 34)
-                .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 7))
-                .弹窗焦点边线(搜索聚焦, 边框: 工作台配色.边线)
-                .focused($搜索聚焦)
-                .onSubmit { 前往(当前项) }
-                .onKeyPress(.downArrow) { 移动(1) }
-                .onKeyPress(.upArrow) { 移动(-1) }
-            if 已搜索 == 关键词 {
-                if 结果.isEmpty {
-                    Text("没有找到匹配内容").foregroundStyle(工作台配色.次要文字)
-                } else {
-                    ScrollViewReader { 滚动 in
-                        ScrollView {
-                            VStack(spacing: 3) {
-                                ForEach(Array(结果.enumerated()), id: \.offset) { 索引, 条目 in
-                                    搜索结果行(条目, 索引: 索引).id(索引)
-                                }
+            HStack(spacing: 6) {
+                全局搜索输入框(输入: $输入, 已聚焦: $搜索聚焦, 提交: 提交, 移动: 移动, 取消: 关闭)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+                if 等待 == 查询 && 已返回 != 查询 {
+                    ProgressView().controlSize(.small).accessibilityLabel("正在搜索")
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 34)
+            .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 7))
+            .弹窗焦点边线(搜索聚焦, 边框: 工作台配色.边线)
+
+            if !结果.isEmpty {
+                ScrollViewReader { 滚动 in
+                    ScrollView {
+                        LazyVStack(spacing: 3) {
+                            ForEach(Array(结果.enumerated()), id: \.offset) { 索引, 条目 in
+                                搜索结果行(条目, 索引: 索引, 关键词: 已返回?.关键词 ?? "").id(索引)
                             }
                         }
-                        .frame(height: min(CGFloat(结果.count) * 51, 高度 * 0.55, 490))
-                        .onChange(of: 当前项) { _, 索引 in 滚动.scrollTo(索引) }
+                    }
+                    .frame(height: min(CGFloat(结果.count) * 51, 高度 * 0.55, 490))
+                    .disabled(已返回 != 查询)
+                    .onChange(of: 已返回) { 滚动.scrollTo(0, anchor: .top) }
+                    .onChange(of: 当前项) { _, 索引 in
+                        if let 索引 { 滚动.scrollTo(索引) }
                     }
                 }
-            } else {
-                ProgressView().controlSize(.small).accessibilityLabel("正在搜索")
+            } else if 已返回 == 查询 && !查询.关键词.isEmpty {
+                Text("没有找到匹配内容").foregroundStyle(工作台配色.次要文字)
             }
         }
         .padding(16)
@@ -84,24 +81,33 @@ struct 录音搜索框: View {
         .foregroundStyle(工作台配色.正文)
         .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(工作台配色.边线).allowsHitTesting(false) }
+        .onChange(of: 输入) {
+            if 输入.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !已提交.isEmpty {
+                已提交 = ""
+                结果 = []
+                已返回 = nil
+                等待 = nil
+            }
+        }
         .onExitCommand(perform: 关闭)
-        .task { 搜索聚焦 = true }
-        .task(id: 关键词) { await 搜索(关键词) }
+        .task(id: 查询) { await 搜索(查询) }
     }
 
-    private func 搜索结果行(_ 条目: 命中, 索引: Int) -> some View {
+    private func 搜索结果行(_ 条目: 全局搜索.命中, 索引: Int, 关键词: String) -> some View {
         Button {
             前往(索引)
         } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(条目.标题).font(.system(size: 14, weight: .semibold))
-                    Text(高亮(条目.片段, 搜索: 关键词)).font(.system(size: 12))
-                        .foregroundStyle(工作台配色.次要文字)
+                    Text(高亮(条目.标题, 搜索: 条目.位置 == .标题 ? 关键词 : "")).font(.system(size: 14, weight: .semibold))
+                    if 条目.位置 != .标题 {
+                        Text(高亮(条目.片段, 搜索: 关键词)).font(.system(size: 12))
+                            .foregroundStyle(工作台配色.次要文字)
+                    }
                 }
                 .lineLimit(1)
                 Spacer(minLength: 4)
-                Text(条目.类别)
+                Text(类别(条目))
                     .font(.system(size: 11))
                     .foregroundStyle(工作台配色.次要文字)
                     .fixedSize()
@@ -117,84 +123,73 @@ struct 录音搜索框: View {
         .accessibilityAddTraits(当前项 == 索引 ? .isSelected : [])
     }
 
-    private func 前往(_ 索引: Int) {
-        guard 已搜索 == 关键词, 结果.indices.contains(索引) else { return }
-        打开(结果[索引], 关键词)
-    }
-
-    private func 移动(_ 方向: Int) -> KeyPress.Result {
-        guard 已搜索 == 关键词, !结果.isEmpty else { return .ignored }
-        当前项 = (当前项 + 方向 + 结果.count) % 结果.count
-        return .handled
-    }
-
-    private func 搜索(_ 关键词: String) async {
-        do {
-            if !关键词.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
-        } catch { return }
-        guard !Task.isCancelled else { return }
-        let 条目 = 关键词.isEmpty ? Array(录音.prefix(20)) : 录音
-        let 资料 = 条目.map { 录音 in
-            let 结果 = 整理.结果列表[录音.id]
-            return 搜索资料(编号: 录音.id, 标题: 录音.标题, 标签: Self.录音标签(录音.id, 整理: 整理),
-                        摘要: 结果?.摘要, 事项: 结果?.待办列表?.map { ($0.id, $0.正文) } ?? [],
-                        文字稿: 转录.文字稿列表[录音.id])
+    private func 类别(_ 命中: 全局搜索.命中) -> String {
+        switch 命中.位置 {
+        case .最近录音: "录音"
+        case .标题: "标题"
+        case .标签(let 类型, _): "标签 · \(类型.显示名称)"
+        case .摘要: "摘要"
+        case .关键事项: "关键事项"
+        case .文字稿:
+            if let 秒 = 命中.秒数 { "文字稿 · \(回听时间(秒, 总时长: 秒))" } else { "文字稿" }
         }
-        let 任务 = Task.detached(priority: .userInitiated) { Self.查找(资料, 关键词: 关键词) }
+    }
+
+    private func 提交(_ 文本: String) {
+        let 关键词 = 文本.trimmingCharacters(in: .whitespacesAndNewlines)
+        if 已提交 != 关键词 {
+            if !关键词.isEmpty { 已提交 = 关键词 }
+        } else if let 当前项 {
+            前往(当前项)
+        }
+    }
+
+    private func 前往(_ 索引: Int) {
+        guard let 已返回, 已返回 == 当前查询, 结果.indices.contains(索引) else { return }
+        打开(结果[索引], 已返回.关键词)
+    }
+
+    private func 移动(_ 方向: Int) -> Bool {
+        guard 已返回 == 当前查询, !结果.isEmpty,
+              输入.trimmingCharacters(in: .whitespacesAndNewlines) == 已提交 else { return false }
+        let 起点 = 当前项 ?? (方向 > 0 ? -1 : 0)
+        当前项 = (起点 + 方向 + 结果.count) % 结果.count
+        return true
+    }
+
+    private func 搜索(_ 查询: 查询) async {
+        guard !Task.isCancelled, 查询 == 当前查询 else { return }
+        等待 = nil
+        let 延时反馈 = Task { @MainActor in
+            try await Task.sleep(for: .milliseconds(150))
+            if 查询 == 当前查询, 已返回 != 查询 { 等待 = 查询 }
+        }
+        defer { 延时反馈.cancel() }
+
+        let 只看录音 = 查询.关键词.isEmpty
+        let 资料 = 查询.录音.map { 录音 in
+            let 内容 = 只看录音 ? nil : 整理.结果列表[录音.id]
+            let 标签 = 只看录音 ? [] : 整理控制器.类型.allCases.flatMap { 类型 in
+                let 键 = 整理控制器.键(录音.id, 类型)
+                return 整理.已有(键) ? 整理.标签(键).map { (类型, $0) } : []
+            }
+            return 全局搜索.资料(编号: 录音.id, 标题: 录音.标题, 标签: 标签, 摘要: 内容?.摘要,
+                            事项: 内容?.待办列表?.map { ($0.id, $0.正文) } ?? [],
+                            文字稿: 只看录音 ? nil : 转录.文字稿列表[录音.id])
+        }
+        let 关键词 = 查询.关键词
+        let 任务 = Task.detached(priority: .userInitiated) { 全局搜索.查找(资料, 关键词: 关键词) }
         let 命中 = await withTaskCancellationHandler { await 任务.value } onCancel: { 任务.cancel() }
-        guard !Task.isCancelled, self.关键词 == 关键词 else { return }
+        guard !Task.isCancelled, 查询 == 当前查询 else { return }
         结果 = 命中
-        当前项 = 0
-        已搜索 = 关键词
+        当前项 = 只看录音 || 命中.isEmpty ? nil : 0
+        已返回 = 查询
+        等待 = nil
     }
 
     static func 录音标签(_ 编号: UInt32, 整理: 整理控制器) -> [String] {
         var 已加入: Set<String> = []
         return 整理控制器.类型.allCases.flatMap { 整理.标签(.init(编号, $0)) }
             .filter { 已加入.insert(整理.标签标识($0)).inserted }
-    }
-
-    private nonisolated static func 查找(_ 资料: [搜索资料], 关键词: String) -> [命中] {
-        var 匹配: [命中] = []
-        for 录音 in 资料 {
-            guard !Task.isCancelled, 匹配.count < 20 else { break }
-            if 关键词.isEmpty || 录音.标题.localizedStandardContains(关键词)
-                || 录音.标签.contains(where: { $0.localizedStandardContains(关键词) }) {
-                匹配.append(命中(编号: 录音.编号, 标题: 录音.标题,
-                             片段: 录音.标签.isEmpty ? "录音" : 录音.标签.joined(separator: " · "), 类别: "录音"))
-            }
-            guard !关键词.isEmpty else { continue }
-            if 匹配.count < 20, let 摘要 = 录音.摘要, 摘要.localizedStandardContains(关键词) {
-                匹配.append(命中(编号: 录音.编号, 标题: 录音.标题, 片段: 摘取(摘要, 关键词), 类别: "摘要", 页面: .摘要))
-            }
-            for 事项 in 录音.事项 {
-                guard !Task.isCancelled, 匹配.count < 20 else { break }
-                if 事项.正文.localizedStandardContains(关键词) {
-                    匹配.append(命中(编号: 录音.编号, 标题: 录音.标题,
-                                 片段: 事项.正文, 类别: "关键事项", 页面: .待办, 事项: 事项.id))
-                }
-            }
-            if let 文字稿 = 录音.文字稿 {
-                for 段落 in 文字稿.段落列表 {
-                    guard !Task.isCancelled, 匹配.count < 20 else { break }
-                    if let 文字 = 段落.文字, 文字.localizedStandardContains(关键词) {
-                        let 秒 = Double(段落.开始帧) / 文字稿.采样率
-                        let 类别 = 秒.isFinite && 秒 >= 0 && 秒 < Double(Int.max)
-                            ? "文字稿 · \(回听时间(秒, 总时长: 秒))" : "文字稿"
-                        匹配.append(命中(编号: 录音.编号, 标题: 录音.标题,
-                                     片段: 摘取(文字, 关键词), 类别: 类别, 帧: 段落.开始帧))
-                    }
-                }
-            }
-        }
-        return 匹配
-    }
-
-    private nonisolated static func 摘取(_ 内容: String, _ 关键词: String) -> String {
-        let 文字 = 内容.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let 命中 = 文字.localizedStandardRange(of: 关键词)?.lowerBound ?? 文字.startIndex
-        let 开始 = 文字.index(命中, offsetBy: -24, limitedBy: 文字.startIndex) ?? 文字.startIndex
-        let 结束 = 文字.index(开始, offsetBy: 100, limitedBy: 文字.endIndex) ?? 文字.endIndex
-        return (开始 == 文字.startIndex ? "" : "…") + 文字[开始..<结束] + (结束 == 文字.endIndex ? "" : "…")
     }
 }

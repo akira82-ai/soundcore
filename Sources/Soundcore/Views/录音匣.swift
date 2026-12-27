@@ -104,7 +104,7 @@ struct 录音匣: View {
     @State private var 错误: String?
 
     private struct 搜索定位 {
-        let 命中: 录音搜索框.命中
+        let 命中: 全局搜索.命中
         let 搜索: String
         let 序号: Int
     }
@@ -285,7 +285,7 @@ struct 录音匣: View {
         case .设置, .恢复:
             工作台设置(恢复中: 类型 == .恢复, 高度: 高度)
         case .搜索:
-            录音搜索框(录音: 控制器.所有录音, 转录: 转录, 整理: 整理,
+            录音搜索框(控制器: 控制器, 转录: 转录, 整理: 整理,
                    高度: 高度, 关闭: { 当前弹窗 = nil }, 打开: 打开搜索结果)
         case .确认回收(let 编号):
             if let 录音 = 控制器.所有录音.first(where: { $0.编号 == 编号 }) {
@@ -1165,7 +1165,7 @@ struct 录音匣: View {
         详情命中 = nil
     }
 
-    private func 打开搜索结果(_ 结果: 录音搜索框.命中, 关键词: String) {
+    private func 打开搜索结果(_ 结果: 全局搜索.命中, 关键词: String) {
         guard 控制器.所有录音.contains(where: { $0.编号 == 结果.编号 }) else { return }
         if 详情编号 == nil {
             返回偏移 = 当前滚动.偏移
