@@ -39,17 +39,20 @@ struct 录音豆状态卡: View {
     var body: some View {
         let 状态 = 当前状态
         let 异常 = 是异常(状态)
+        let 简洁 = 状态 == .未连接 || 状态 == .已连接
         VStack(alignment: .leading, spacing: 3) {
             Button { 打开连接(.管理) } label: {
-                HStack(spacing: 4) {
-                    界面图标.蓝牙.图像(12).foregroundStyle(状态颜色(状态))
+                HStack(spacing: 8) {
+                    界面图标.蓝牙.图像(16).foregroundStyle(工作台配色.次级正文)
                     Text(设备.连接状态 == .已连上 ? 设备.当前设备显示名 : "录音豆")
-                        .font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        .font(.system(size: 14)).foregroundStyle(工作台配色.次级正文).lineLimit(1)
                         .frame(maxWidth: CGFloat(录音豆记录.备注中文字上限) * 12, alignment: .leading)
                         .help(设备.连接状态 == .已连上 ? 设备.当前设备显示名 : "录音豆")
                     Spacer(minLength: 0)
-                    Image(systemName: "slider.horizontal.3").font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                    Circle()
+                        .fill(状态颜色(状态))
+                        .frame(width: 7, height: 7)
+                        .accessibilityHidden(true)
                 }
                 .frame(height: 18)
                 .contentShape(Rectangle())
@@ -71,8 +74,10 @@ struct 录音豆状态卡: View {
                             .accessibilityHidden(true)
                     }
                 case .已连接:
-                    电量("本体", 图片: "录音豆本体", 百分比: 设备.概况?.录音豆电量)
-                    电量("充电仓", 图片: "录音豆充电仓", 百分比: 设备.概况?.充电盒电量)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { 电量读数 }
+                        VStack(alignment: .leading, spacing: 2) { 电量读数 }
+                    }
                 case .正在同步(let 进度):
                     Text("正在同步第 \(设备.同步序号) 条，共 \(设备.同步总数) 条")
                         .font(.system(size: 11))
@@ -107,12 +112,13 @@ struct 录音豆状态卡: View {
                     连接操作(名称, 图标: 状态 == .连接失败 || 状态 == .同步断开 ? .重试 : .蓝牙)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .padding(.leading, 简洁 ? 24 : 0)
+            .frame(maxWidth: .infinity, maxHeight: 简洁 ? nil : .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 简洁 ? 10 : 8)
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity)
-        .frame(height: 88, alignment: .topLeading)
+        .frame(height: 简洁 ? nil : 88, alignment: .topLeading)
         .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 10))
         .overlay {
             RoundedRectangle(cornerRadius: 10).strokeBorder(异常 ? 工作台配色.错误.opacity(0.6) : 工作台配色.边线)
@@ -176,28 +182,28 @@ struct 录音豆状态卡: View {
         .foregroundStyle(是异常(当前状态) ? 工作台配色.错误 : 工作台配色.强调)
     }
 
-    private func 电量(_ 标题: String, 图片: String, 百分比: Int?) -> some View {
+    @ViewBuilder
+    private var 电量读数: some View {
+        电量("本体", 百分比: 设备.概况?.录音豆电量)
+        电量("充电仓", 百分比: 设备.概况?.充电盒电量)
+    }
+
+    private func 电量(_ 标题: String, 百分比: Int?) -> some View {
         HStack(spacing: 2) {
-            if let 地址 = Bundle.录音匣资源.url(forResource: 图片, withExtension: "png"),
-               let 图 = NSImage(contentsOf: 地址) {
-                Image(nsImage: 图).resizable().scaledToFit()
-                    .frame(width: 13, height: 16)
-                    .accessibilityHidden(true)
-            }
-            Text(标题).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize()
-            Spacer(minLength: 0)
+            Text(标题).foregroundStyle(工作台配色.次级正文).fixedSize()
             if let 百分比 {
                 Text("\(百分比)%")
-                    .font(.system(size: 12))
+                    .fontWeight(.bold)
                     .foregroundStyle(电量颜色(百分比))
                     .monospacedDigit()
                     .fixedSize()
             } else {
-                Text("—").font(.system(size: 12))
+                Text("—")
                     .foregroundStyle(.secondary)
                     .accessibilityLabel("无电量读数")
             }
         }
+        .font(.system(size: 10))
         .accessibilityElement(children: .combine)
     }
 
@@ -205,7 +211,7 @@ struct 录音豆状态卡: View {
         switch 百分比 {
         case ...10: 工作台配色.错误
         case 11...30: .orange
-        default: .primary
+        default: 工作台配色.强调
         }
     }
 }

@@ -66,6 +66,12 @@ main { display: flow-root; }
 .milkdown .ProseMirror table.children :is(th, td) { min-width: 96px; }
 .milkdown .ProseMirror .table-wrapper { overflow-x: auto; }
 .milkdown .ProseMirror[contenteditable=false] .handle { display: none; }
+.summary-document .ProseMirror[contenteditable=false] { font: 14px/1.65 "PingFang SC", -apple-system, sans-serif; }
+.summary-document .ProseMirror[contenteditable=false] ul { margin-block: 14px; }
+.summary-document .ProseMirror[contenteditable=false] p { margin: 0; }
+.summary-document .ProseMirror[contenteditable=false] :is(h1, h2, h3) { margin: 17px 0 6px; }
+.summary-document .ProseMirror[contenteditable=false] > :first-child { margin-top: 0; }
+.summary-document .ProseMirror[contenteditable=false] > :last-child { margin-bottom: 0; }
 .ProseMirror[data-placeholder]:has(> p:only-child > br.ProseMirror-trailingBreak:only-child)::before {
     content: attr(data-placeholder);
     position: absolute;

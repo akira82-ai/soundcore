@@ -64,6 +64,8 @@ struct 录音回听: View {
 
     let 标题: String
     let 保存标题: (String) throws -> Void
+    let 只读: Bool
+    let 录音时长: TimeInterval
     let 窗口宽度: CGFloat
     let 内容宽度: CGFloat
     let 边距: CGFloat
@@ -142,20 +144,23 @@ struct 录音回听: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 只读 ? 0 : 12) {
             录音标题栏(标题: 标题, 编号: 编号, 稿: 转录.文字稿列表[编号], 整理: 整理,
-                     内容宽度: 内容宽度, 录制信息: 录制信息, 录音状态: 录音状态, 保存: 保存标题)
+                     内容宽度: 内容宽度, 只读标题字号: min(42, max(28, 窗口宽度 * 0.038)),
+                     录制信息: 录制信息, 录音状态: 录音状态, 保存: 只读 ? nil : 保存标题)
                 .padding(.horizontal, 边距)
-                .padding(.top, 22)
+                .padding(.top, 只读 ? 0 : 22)
 
-            HStack(spacing: 14) {
+            HStack(spacing: 只读 ? 20 : 14) {
                 ForEach(页签.allCases, id: \.self) { 页 in
+                    let 选中 = 当前页签 == 页
+                    let 强调 = 只读 ? 工作台配色.辅助操作 : 工作台配色.强调
                     Button {
                         guard 当前页签 != .待办 || 页 == .待办 || 保存事项正文() else { return }
                         guard 当前页签 != .文字稿 || 页 == .文字稿 || 自动保存正文() else { return }
                         当前页签 = 页
                     } label: {
-                        VStack(spacing: 6) {
+                        VStack(spacing: 只读 ? 0 : 6) {
                             HStack(spacing: 4) {
                                 Text(页.rawValue)
                                 if 页 == .待办, let 事项 = 整理.结果列表[编号]?.待办列表 {
@@ -164,31 +169,37 @@ struct 录音回听: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
-                                .fontWeight(当前页签 == 页 ? .semibold : .regular)
-                                .foregroundStyle(当前页签 == 页 ? 工作台配色.强调 : 工作台配色.正文)
-                                .padding(.horizontal, 5)
+                                .font(只读 ? .system(size: 14, weight: 选中 ? .bold : .regular) : nil)
+                                .fontWeight(选中 ? (只读 ? .bold : .semibold) : .regular)
+                                .foregroundStyle(选中 ? 强调 : 只读 ? 工作台配色.次级正文 : 工作台配色.正文)
+                                .padding(.horizontal, 只读 ? 0 : 5)
+                                .frame(height: 只读 ? 41 : nil)
                             Rectangle()
-                                .fill(当前页签 == 页 ? 工作台配色.强调 : .clear)
+                                .fill(选中 ? 强调 : .clear)
                                 .frame(height: 2)
                         }
                         .fixedSize(horizontal: true, vertical: false)
                     }
                     .buttonStyle(.plain)
                     .focused($事项焦点, equals: .页签(页.rawValue))
-                    .accessibilityAddTraits(当前页签 == 页 ? .isSelected : [])
+                    .accessibilityAddTraits(选中 ? .isSelected : [])
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .bottom) { 边线色.frame(height: 1) }
             .padding(.horizontal, 边距)
+            .padding(.top, 只读 ? 8 : 0)
             正文与队列
-            if !来自待处理, let 处理下一条 {
+                .padding(.top, 只读 ? 14 : 0)
+            if !只读, !来自待处理, let 处理下一条 {
                 Button("处理下一条 →", action: 处理下一条)
                     .padding(.horizontal, 边距)
             }
-            回听播放器(回听: 回听, 文件: 文件, 标记: 标记, 边距: 边距, 提交定位: 提交播放定位,
-                  可定位文字稿: 转录.文字稿列表[编号]?.有文字 == true,
-                  定位文字稿: { 定位文字稿(回听.当前位置) })
+            if !只读 {
+                回听播放器(回听: 回听, 文件: 文件, 标记: 标记, 边距: 边距, 提交定位: 提交播放定位,
+                      可定位文字稿: 转录.文字稿列表[编号]?.有文字 == true,
+                      定位文字稿: { 定位文字稿(回听.当前位置) })
+            }
         }
         .onAppear { 准备回听() }
         .onChange(of: 回听.正在播放) { _, 播放中 in
@@ -326,6 +337,11 @@ struct 录音回听: View {
     }
 
     private func 准备回听() {
+        if 只读 {
+            位置记录.清除()
+            当前页签 = 整理.结果列表[编号]?.摘要 == nil ? .文字稿 : .摘要
+            return
+        }
         let 本次位置 = 位置记录.进入(编号, 库版本: 库版本, 详情标识: 详情标识)
         实播音频 = .init(文件: 文件)
         回听.打开(文件)
@@ -387,6 +403,7 @@ struct 录音回听: View {
 
     @discardableResult
     private func 自动保存摘要() -> Bool {
+        if 只读 { return true }
         guard 库版本 == 备份.库版本, !备份.恢复锁定 else { return false }
         guard let 摘要草稿 else { return true }
         do {
@@ -403,17 +420,21 @@ struct 录音回听: View {
 
     private var 摘要正文: some View {
         VStack(alignment: .leading, spacing: 6) {
-            摘要编辑器(
-                正文: 摘要草稿 ?? 整理.结果列表[编号]?.摘要 ?? "",
-                编辑: { 文字 in
-                    if 摘要草稿 == nil { 摘要来源稿 = 转录.文字稿列表[编号] }
-                    摘要草稿 = 文字
-                },
-                失焦: { 自动保存摘要() }
-            )
-            if let 摘要保存错误 {
-                异常提示("摘要自动保存失败 · \(摘要保存错误)") {
-                    Button("重试") { 自动保存摘要() }
+            if 只读 {
+                if let 摘要 = 整理.结果列表[编号]?.摘要 { 摘要编辑器(正文: 摘要) }
+            } else {
+                摘要编辑器(
+                    正文: 摘要草稿 ?? 整理.结果列表[编号]?.摘要 ?? "",
+                    编辑: { 文字 in
+                        if 摘要草稿 == nil { 摘要来源稿 = 转录.文字稿列表[编号] }
+                        摘要草稿 = 文字
+                    },
+                    失焦: { 自动保存摘要() }
+                )
+                if let 摘要保存错误 {
+                    异常提示("摘要自动保存失败 · \(摘要保存错误)") {
+                        Button("重试") { 自动保存摘要() }
+                    }
                 }
             }
         }
@@ -421,6 +442,7 @@ struct 录音回听: View {
 
     @discardableResult
     private func 自动保存正文() -> Bool {
+        if 只读 { return true }
         guard 库版本 == 备份.库版本, !备份.恢复锁定 else { return false }
         guard let 编辑索引 else { return true }
         let 正文 = 编辑文字.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -456,54 +478,78 @@ struct 录音回听: View {
         let 有文字稿 = 稿?.有文字 == true
 
         return VStack(alignment: .leading, spacing: 10) {
-            状态栏 {
-                if 已有 {
-                    录音标签栏(标签: 整理.标签(键), 选择器已打开: 编辑标签键 == 键,
-                          打开标签: 打开标签, 编辑标签: { 编辑标签(键) }, 入口已消失: 标签入口已消失)
-                } else if !忙 && 错误 == nil {
-                    if !有文字稿 {
-                        Text("转录完成后才能\(首次)")
-                    } else {
-                        Text(当前页签.空状态)
+            if 只读 {
+                if !已有 {
+                    Text(当前页签.空状态).font(.system(size: 12)).foregroundStyle(次要色)
+                } else {
+                    let 标签 = 整理.标签(键)
+                    if !标签.isEmpty {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 6) {
+                                ForEach(标签, id: \.self) { 名称 in
+                                    Text(名称)
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundStyle(工作台配色.辅助操作)
+                                        .padding(.horizontal, 10)
+                                        .frame(height: 29)
+                                        .background(工作台配色.选中, in: Capsule())
+                                }
+                            }
+                        }
+                        .scrollIndicators(.hidden)
+                        .padding(.bottom, 5)
                     }
                 }
-            } 操作: {
-                if 忙 {
-                    Text(已有 ? "正在重新生成…" : "正在\(首次)…")
-                    处理进度()
-                } else if 有文字稿 {
-                    if let 错误 {
-                        if 类型 == .摘要, 草稿 != nil {
-                            状态说明("确认摘要失败，当前摘要和新版候选均已保留。\(错误)", 出错: true)
-                        } else if 类型 == .待办, 草稿 != nil {
-                            状态说明("确认保存失败，当前关键事项和候选均已保留，可再次确认。\(错误)", 出错: true)
+            } else {
+                状态栏 {
+                    if 已有 {
+                        录音标签栏(标签: 整理.标签(键), 选择器已打开: 编辑标签键 == 键,
+                              打开标签: 打开标签, 编辑标签: { 编辑标签(键) }, 入口已消失: 标签入口已消失)
+                    } else if !忙 && 错误 == nil {
+                        if !有文字稿 {
+                            Text("转录完成后才能\(首次)")
                         } else {
-                            状态说明(已有 ? "更新失败，当前\(内容名)仍可用。\(错误)" : 错误, 出错: true)
-                        }
-                    } else if 草稿 != nil {
-                        状态说明("确认后才会应用新版，当前内容仍可查看。")
-                    } else if 过期 {
-                        状态说明("此\(内容名)基于旧版文字稿")
-                    }
-                }
-                if !忙 {
-                    if !有文字稿 {
-                        Button("打开文字稿") { 当前页签 = .文字稿 }
-                    } else if let 草稿 {
-                        整理确认操作(键, 草稿: 草稿, 稿: 稿)
-                    } else {
-                        Button(错误 == nil ? (已有 ? "重新生成" : 首次)
-                               : "重试生成") {
-                            guard 类型 == .摘要 ? 自动保存摘要() : 保存事项正文() else { return }
-                            所选变更.removeAll()
-                            Task { await 整理.生成(键, 转录: 转录) }
+                            Text(当前页签.空状态)
                         }
                     }
+                } 操作: {
+                    if 忙 {
+                        Text(已有 ? "正在重新生成…" : "正在\(首次)…")
+                        处理进度()
+                    } else if 有文字稿 {
+                        if let 错误 {
+                            if 类型 == .摘要, 草稿 != nil {
+                                状态说明("确认摘要失败，当前摘要和新版候选均已保留。\(错误)", 出错: true)
+                            } else if 类型 == .待办, 草稿 != nil {
+                                状态说明("确认保存失败，当前关键事项和候选均已保留，可再次确认。\(错误)", 出错: true)
+                            } else {
+                                状态说明(已有 ? "更新失败，当前\(内容名)仍可用。\(错误)" : 错误, 出错: true)
+                            }
+                        } else if 草稿 != nil {
+                            状态说明("确认后才会应用新版，当前内容仍可查看。")
+                        } else if 过期 {
+                            状态说明("此\(内容名)基于旧版文字稿")
+                        }
+                    }
+                    if !忙 {
+                        if !有文字稿 {
+                            Button("打开文字稿") { 当前页签 = .文字稿 }
+                        } else if let 草稿 {
+                            整理确认操作(键, 草稿: 草稿, 稿: 稿)
+                        } else {
+                            Button(错误 == nil ? (已有 ? "重新生成" : 首次)
+                                   : "重试生成") {
+                                guard 类型 == .摘要 ? 自动保存摘要() : 保存事项正文() else { return }
+                                所选变更.removeAll()
+                                Task { await 整理.生成(键, 转录: 转录) }
+                            }
+                        }
+                    }
                 }
-            }
-            .zIndex(1)
-            if !忙, 有文字稿, let 草稿 {
-                整理预览(键, 草稿: 草稿)
+                .zIndex(1)
+                if !忙, 有文字稿, let 草稿 {
+                    整理预览(键, 草稿: 草稿)
+                }
             }
             if 类型 == .摘要 { 摘要正文 }
             if 类型 == .待办, let 待办 = 结果?.待办列表 {
@@ -532,7 +578,8 @@ struct 录音回听: View {
                                 ForEach(同类) { 条 in
                                     关键事项行(
                                         事项: 条,
-                                        已确认: Binding(get: { 条.完成 }, set: { _ in 整理.切换待办(编号, 条.id) }),
+                                        已确认: 只读 ? nil : Binding(
+                                            get: { 条.完成 }, set: { _ in 整理.切换待办(编号, 条.id) }),
                                         待确认删除: 待确认删除 == 条.id,
                                         编辑正文: 编辑事项 == 条.id ? $事项正文 : nil,
                                         焦点: $事项焦点,
@@ -549,7 +596,7 @@ struct 录音回听: View {
                     }
                 }
             }
-            if !来自待处理 && 初始整理页 != nil && 整理.待整理(编号, 稿).contains(其他) {
+            if !只读 && !来自待处理 && 初始整理页 != nil && 整理.待整理(编号, 稿).contains(其他) {
                 Button("去\(其他.显示名称)") {
                     guard 类型 != .待办 || 保存事项正文() else { return }
                     当前页签 = 其他 == .摘要 ? .摘要 : .待办
@@ -567,6 +614,7 @@ struct 录音回听: View {
 
     @discardableResult
     private func 保存事项正文() -> Bool {
+        if 只读 { return true }
         guard let 编辑事项 else { return true }
         guard 库版本 == 备份.库版本 else { return false }
         do {
@@ -823,12 +871,18 @@ struct 录音回听: View {
         let 稿 = 转录.文字稿列表[编号]
         let 工作 = 转录.任务列表[编号]
         return VStack(alignment: .leading, spacing: 9) {
-            转录状态栏(稿: 稿, 工作: 工作)
-            if let 错误 = 转录.分组错误[编号] {
-                异常提示("生成段落导航失败 · \(错误)")
+            if 只读 {
+                if 稿?.有文字 != true {
+                    Text(页签.文字稿.空状态).font(.system(size: 12)).foregroundStyle(次要色)
+                }
+            } else {
+                转录状态栏(稿: 稿, 工作: 工作)
+                if let 错误 = 转录.分组错误[编号] {
+                    异常提示("生成段落导航失败 · \(错误)")
+                }
             }
             if let 稿, 稿.有文字 {
-                let 可编辑 = 工作 == nil && 转录.状态列表[编号] != .转录中
+                let 可编辑 = !只读 && 工作 == nil && 转录.状态列表[编号] != .转录中
                 let 阅读块 = 稿.阅读块列表
                 let 主题起点 = Dictionary((稿.主题列表 ?? []).map { ($0.start, $0) },
                                       uniquingKeysWith: { 首项, _ in 首项 })
@@ -1163,8 +1217,8 @@ struct 录音回听: View {
                             }
                         }
                     }
-                    .accessibilityAction(named: Text("编辑正文")) {
-                        if 可编辑 { 打开切片编辑(首片) }
+                    .accessibilityActions {
+                        if 可编辑 { Button("编辑正文") { 打开切片编辑(首片) } }
                     }
                 } else {
                     段落正文(nil)
@@ -1258,26 +1312,30 @@ struct 录音回听: View {
                 }
         }
         .overlay(alignment: .topLeading) {
-            Button {
-                guard 回听.已就绪 else { return }
-                回听.定位标记(秒)
-                跳至文字稿(段.开始帧)
-            } label: {
-                Text(时间(秒))
-                    .font(.system(size: 11).monospacedDigit())
-                    .fixedSize()
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(边线色) }
-                    .frame(width: 60, alignment: .leading)
-                    .frame(maxHeight: .infinity, alignment: .topTrailing)
-                    .contentShape(Rectangle())
+            let 时间标签 = Text(时间(秒))
+                .font(.system(size: 11).monospacedDigit())
+                .fixedSize()
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(边线色) }
+                .frame(width: 60, alignment: .leading)
+                .frame(maxHeight: .infinity, alignment: .topTrailing)
+            if 只读 {
+                时间标签.foregroundStyle(次要色)
+            } else {
+                Button {
+                    guard 回听.已就绪 else { return }
+                    回听.定位标记(秒)
+                    跳至文字稿(段.开始帧)
+                } label: {
+                    时间标签.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(文字稿强调色)
+                .disabled(!回听.已就绪)
+                .accessibilityLabel("定位到 \(时间(秒))")
             }
-            .buttonStyle(.plain)
-            .foregroundStyle(文字稿强调色)
-            .disabled(!回听.已就绪)
-            .accessibilityLabel("定位到 \(时间(秒))")
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 10)
@@ -1470,7 +1528,9 @@ struct 录音回听: View {
         跳至文字稿(帧)
     }
 
-    private func 时间(_ 秒数: TimeInterval) -> String { 回听时间(秒数, 总时长: 回听.时长) }
+    private func 时间(_ 秒数: TimeInterval) -> String {
+        回听时间(秒数, 总时长: 只读 ? 录音时长 : 回听.时长)
+    }
 
 }
 
@@ -1516,7 +1576,7 @@ private struct 段落导航按钮样式: ButtonStyle {
 
 private struct 关键事项行: View {
     let 事项: 整理控制器.待办
-    @Binding var 已确认: Bool
+    let 已确认: Binding<Bool>?
     let 待确认删除: Bool
     let 编辑正文: Binding<String>?
     let 焦点: FocusState<关键事项焦点?>.Binding
@@ -1532,49 +1592,63 @@ private struct 关键事项行: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             HStack(alignment: .top, spacing: 6) {
-                Toggle(事项.正文, isOn: $已确认)
-                    .toggleStyle(关键事项勾选样式())
-                    .focusable()
-                    .focused(焦点, equals: .事项(事项.id))
-                    .alignmentGuide(.top) { 尺寸 in 尺寸[VerticalAlignment.center] - 10.5 }
+                Group {
+                    if let 已确认 {
+                        Toggle(事项.正文, isOn: 已确认)
+                            .toggleStyle(关键事项勾选样式())
+                            .focusable()
+                            .focused(焦点, equals: .事项(事项.id))
+                    } else {
+                        关键事项勾选标记(已选: 事项.完成)
+                            .accessibilityLabel(事项.完成 ? "已完成" : "未完成")
+                    }
+                }
+                .alignmentGuide(.top) { 尺寸 in 尺寸[VerticalAlignment.center] - 10.5 }
                 if let 编辑正文 {
                     关键事项输入框(正文: 编辑正文, 结束编辑: 结束编辑)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(alignment: .bottom) {
                             Rectangle().fill(.white).frame(height: 1).allowsHitTesting(false)
                         }
-                } else {
+                } else if 已确认 != nil {
                     Button(action: 开始编辑) {
-                        Text(事项.正文)
-                            .font(.custom("PingFang SC", fixedSize: 14))
-                            .lineSpacing(1)
-                            .foregroundStyle(.primary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
+                        正文.contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .focused(焦点, equals: .编辑(事项.id))
                     .accessibilityHint("编辑关键事项正文")
+                } else {
+                    正文.textSelection(.enabled)
                 }
             }
-            Button(action: 请求删除) {
-                (待确认删除 ? 界面图标.勾选 : .回收站).图像()
-            }
-            .buttonStyle(事项删除样式(待确认: 待确认删除, 强调: 强调))
-            .accessibilityLabel("\(待确认删除 ? "确认删除" : "删除")：\(事项.正文)")
-            .help(待确认删除 ? "确认删除（Esc 取消）" : "删除事项")
-            .focused(焦点, equals: .删除(事项.id))
-            .onHover { 悬停按钮 = $0 }
-            .opacity(悬停行 || 待确认删除 || 强调 ? 1 : 0)
-            .allowsHitTesting(悬停行 || 待确认删除 || 强调)
-            .background {
-                if 待确认删除 { 确认取消监听(取消: 取消删除) }
+            if 已确认 != nil {
+                Button(action: 请求删除) {
+                    (待确认删除 ? 界面图标.勾选 : .回收站).图像()
+                }
+                .buttonStyle(事项删除样式(待确认: 待确认删除, 强调: 强调))
+                .accessibilityLabel("\(待确认删除 ? "确认删除" : "删除")：\(事项.正文)")
+                .help(待确认删除 ? "确认删除（Esc 取消）" : "删除事项")
+                .focused(焦点, equals: .删除(事项.id))
+                .onHover { 悬停按钮 = $0 }
+                .opacity(悬停行 || 待确认删除 || 强调 ? 1 : 0)
+                .allowsHitTesting(悬停行 || 待确认删除 || 强调)
+                .background {
+                    if 待确认删除 { 确认取消监听(取消: 取消删除) }
+                }
             }
         }
         .padding(.vertical, 10.5)
         .contentShape(Rectangle())
         .onHover { 悬停行 = $0 }
+    }
+
+    private var 正文: some View {
+        Text(事项.正文)
+            .font(.custom("PingFang SC", fixedSize: 14))
+            .lineSpacing(1)
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1583,24 +1657,32 @@ private struct 关键事项勾选样式: ToggleStyle {
         Button {
             configuration.isOn.toggle()
         } label: {
-            RoundedRectangle(cornerRadius: 3)
-                .fill(configuration.isOn ? 工作台配色.强调 : 工作台配色.控件)
-                .overlay {
-                    if configuration.isOn {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(工作台配色.强调前景)
-                    } else {
-                        RoundedRectangle(cornerRadius: 3)
-                            .strokeBorder(工作台配色.次要文字)
-                    }
-                }
-                .frame(width: 14, height: 14)
+            关键事项勾选标记(已选: configuration.isOn)
         }
         .buttonStyle(.plain)
         .accessibilityRepresentation {
             Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.checkbox)
         }
+    }
+}
+
+private struct 关键事项勾选标记: View {
+    let 已选: Bool
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 3)
+            .fill(已选 ? 工作台配色.强调 : 工作台配色.控件)
+            .overlay {
+                if 已选 {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(工作台配色.强调前景)
+                } else {
+                    RoundedRectangle(cornerRadius: 3)
+                        .strokeBorder(工作台配色.次要文字)
+                }
+            }
+            .frame(width: 14, height: 14)
     }
 }
 

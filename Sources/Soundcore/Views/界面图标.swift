@@ -3,6 +3,9 @@ import SwiftUI
 
 @MainActor
 enum 界面图标: String, CaseIterable {
+    case 录音库 = "library"
+    case 标签 = "tag"
+    case 向左箭头 = "arrow-left"
     case 录音匣 = "inbox"
     case 波形 = "audio-lines"
     case 待整理 = "list-todo"
@@ -25,20 +28,10 @@ enum 界面图标: String, CaseIterable {
         (图标, 读取图片(图标.rawValue, 扩展名: "svg", 子目录: "Lucide"))
     })
 
-    private static let 品牌图片 = 读取图片("声笺", 扩展名: "png")
-
-    static var 品牌图像: some View {
-        Image(nsImage: 品牌图片)
-            .renderingMode(.original)
-            .resizable()
-            .scaledToFit()
-            .frame(width: 24, height: 24)
-            .accessibilityHidden(true)
-    }
-
-    func 图像(_ 尺寸: CGFloat = 16) -> some View {
-        Image(nsImage: Self.资源[self]!)
-            .renderingMode(self == .星形 || self == .实心星 ? .original : .template)
+    func 图像(_ 尺寸: CGFloat = 16, 作为模板: Bool = false) -> some View {
+        let 原色 = !作为模板 && (self == .星形 || self == .实心星)
+        return Image(nsImage: Self.资源[self]!)
+            .renderingMode(原色 ? .original : .template)
             .resizable()
             .scaledToFit()
             .frame(width: 尺寸, height: 尺寸)

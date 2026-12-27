@@ -8,6 +8,7 @@ enum 工作台配色 {
     static let 边线 = Color(red: 55 / 255, green: 61 / 255, blue: 85 / 255)
     static let 选中 = Color(red: 42 / 255, green: 52 / 255, blue: 80 / 255)
     static let 正文 = Color(red: 240 / 255, green: 242 / 255, blue: 251 / 255)
+    static let 次级正文 = Color(red: 199 / 255, green: 204 / 255, blue: 224 / 255)
     static let 次要文字 = Color(red: 173 / 255, green: 180 / 255, blue: 204 / 255)
     static let 辅助操作 = Color(red: 191 / 255, green: 201 / 255, blue: 1)
     static let 强调 = Color(red: 212 / 255, green: 251 / 255, blue: 140 / 255)
@@ -32,10 +33,11 @@ struct 录音匣: View {
             switch self {
             case .全部: .录音匣
             case .未转录: .波形
-            case .待处理, .待整理: .待整理
+            case .待处理: .录音匣
+            case .待整理: .待整理
             case .已整理: .已整理
             case .已删除: .回收站
-            case .加星: .实心星
+            case .加星: .星形
             }
         }
     }
@@ -173,13 +175,13 @@ struct 录音匣: View {
                     .frame(width: 左栏宽度)
                     .overlay(alignment: .trailing) { 竖线 }
                 VStack(spacing: 0) {
-                    顶栏(宽度: 主区宽度)
+                    顶栏(宽度: 主区宽度, 边距: min(36, max(14, 几何.size.width * 0.03)))
                     Group {
                         if let 条目 {
                             let 下一条 = 详情下一条(条目, 列表: 列表, 当前条目编号: 当前条目编号, 待处理详情: 待处理详情)
                             详情(条目, 标签页: 选中结果?.类型, 下一条: 下一条,
                                待处理队列: 待处理详情 ? 列表 : nil,
-                               窗口宽度: 几何.size.width, 边距: 边距, 内容宽度: 主区宽度 - 2 * 边距)
+                               窗口宽度: 几何.size.width, 主区宽度: 主区宽度, 边距: 边距)
                         } else {
                             列表页面(列表, 分组: 分组, 标签结果: 已筛选标签结果, 标签总数: 标签结果?.count,
                                  标签类型: 标签类型, 有效筛选: 有效筛选, 状态: 录音状态, 计数: 状态计数,
@@ -369,10 +371,11 @@ struct 录音匣: View {
         return 整理缺项说明(编号)
     }
 
-    private func 顶栏(宽度: CGFloat) -> some View {
+    private func 顶栏(宽度: CGFloat, 边距: CGFloat) -> some View {
         HStack(spacing: 8) {
             Text(范围名称)
-                .font(字体(13, .semibold))
+                .font(字体(14, .bold))
+                .foregroundStyle(工作台配色.次级正文)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
                 .focusable()
@@ -384,16 +387,17 @@ struct 录音匣: View {
             } label: {
                 HStack(spacing: 9) {
                     界面图标.搜索.图像()
-                    Text("搜索全部内容").lineLimit(1)
+                    Text("搜索全部内容").font(字体(14)).lineLimit(1)
                     Spacer(minLength: 0)
                     Text("⌘ K").font(.system(size: 11, design: .monospaced))
                         .padding(.horizontal, 4).padding(.vertical, 1)
-                        .background(工作台配色.导航, in: RoundedRectangle(cornerRadius: 4))
+                        .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 4))
+                        .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(边线色, lineWidth: 1) }
                         .accessibilityHidden(true)
                 }
-                .foregroundStyle(次要色)
+                .foregroundStyle(工作台配色.次级正文)
                 .padding(.horizontal, 9)
-                .frame(width: min(328, 宽度 * 0.62), height: 34)
+                .frame(width: min(328, (宽度 - 2 * 边距) * 0.62), height: 36)
                 .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 8))
                 .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(边线色).allowsHitTesting(false) }
             }
@@ -402,7 +406,7 @@ struct 录音匣: View {
             .focused($搜索入口聚焦)
             .keyboardShortcut("k", modifiers: .command)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 边距)
         .frame(height: 58)
         .background(侧栏底色)
         .overlay(alignment: .bottom) { 横线 }
@@ -415,50 +419,55 @@ struct 录音匣: View {
         if let 当前标签, 排序.contains(当前标签), !可见标签.contains(当前标签) {
             可见标签[可见标签.count - 1] = 当前标签
         }
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                界面图标.品牌图像.accessibilityHidden(true)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 11) {
+                界面图标.波形.图像(21)
+                    .foregroundStyle(工作台配色.强调前景)
+                    .frame(width: 33, height: 33)
+                    .background(强调色, in: RoundedRectangle(cornerRadius: 10))
                 Text("声笺").font(字体(20, .bold))
             }
-            .padding(.leading, 7)
-            .padding(.bottom, 12)
+            .padding(.leading, 9)
+            .padding(.bottom, 16)
             范围按钮(.全部)
             范围按钮(.待处理, 数量: 状态计数[.未转录, default: 0] + 状态计数[.待整理, default: 0])
             范围按钮(.加星)
             范围按钮(.已删除)
-            横线.padding(.top, 2).accessibilityHidden(true)
             HStack {
-                Text("标签").font(字体(14, .semibold)).foregroundStyle(次要色)
+                Text("标签").font(字体(11, .bold)).foregroundStyle(次要色)
                 Spacer()
                 let 打开 = { 当前弹窗 = .全部标签 }
                 Button(action: 打开) {
-                    Image(systemName: "gearshape")
+                    Image(systemName: "slider.horizontal.3")
                         .font(字体(15))
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(工作台配色.辅助操作)
+                .foregroundStyle(工作台配色.次级正文)
                 .accessibilityLabel("管理标签")
                 .help("管理标签")
                 .弹窗键盘按钮(执行: 打开)
                 .focused($全部标签聚焦)
                 .弹窗焦点边线(全部标签聚焦)
             }
-            .padding(.leading, 9)
+            .padding(.top, 12)
+            .padding(.leading, 10)
             .padding(.trailing, 4)
             ScrollView {
                 VStack(spacing: 4) {
                     ForEach(可见标签, id: \.self) { 标签 in
                         Button { 打开标签(标签) } label: {
-                            HStack {
+                            HStack(spacing: 11) {
+                                界面图标.标签.图像(16)
                                 Text(标签).lineLimit(1)
                                 Spacer(minLength: 4)
                                 Text(标签计数[整理.标签标识(标签), default: 0], format: .number)
                                     .monospacedDigit().foregroundStyle(次要色)
                             }
                             .padding(.horizontal, 10)
-                            .frame(height: 36)
+                            .frame(height: 38)
+                            .foregroundStyle(工作台配色.次级正文)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -466,7 +475,7 @@ struct 录音匣: View {
                         .accessibilityAddTraits(当前标签 == 标签 ? .isSelected : [])
                     }
                 }
-                .font(字体(12))
+                .font(字体(14))
             }
             录音豆状态卡(设备: 设备, 焦点: $设备入口聚焦, 入口已消失: { 范围标题聚焦 = true }) { 入口 in
                 guard 当前弹窗 == nil, 设备.打开设备管理() else { return }
@@ -474,17 +483,19 @@ struct 录音匣: View {
             }
             Button(action: 打开设置) {
                 Label("设置与备份", systemImage: "slider.horizontal.3")
-                    .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                    .padding(.leading, 7)
+                    .font(字体(14))
+                    .foregroundStyle(工作台配色.次级正文)
+                    .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                    .padding(.leading, 10)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .弹窗键盘按钮(执行: 打开设置)
             .focused($设置入口聚焦)
-            .padding(.bottom, 9)
         }
-        .padding(.horizontal, 9)
-        .padding(.top, 18)
+        .padding(.horizontal, 12)
+        .padding(.top, 22)
+        .padding(.bottom, 12)
         .background(侧栏底色)
     }
 
@@ -529,9 +540,12 @@ struct 录音匣: View {
                 重置范围()
             }
         } label: {
-            HStack(spacing: 8) {
-                范围.图标.图像(15)
-                    .foregroundStyle(范围 == .加星 ? Color.yellow : 正文色)
+            HStack(spacing: 11) {
+                if 范围 == .全部 {
+                    界面图标.录音库.图像(16)
+                } else {
+                    范围.图标.图像(16, 作为模板: true)
+                }
                 Text(范围.rawValue)
                     .lineLimit(1)
                 Spacer(minLength: 0)
@@ -539,13 +553,14 @@ struct 录音匣: View {
                     Text(数量, format: .number).monospacedDigit().foregroundStyle(次要色)
                 }
             }
-            .padding(.horizontal, 9)
-            .frame(height: 36)
+            .padding(.horizontal, 10)
+            .frame(height: 38)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .font(字体(13, 已选 ? .semibold : .regular))
-        .background(已选 ? 选中行色 : .clear, in: RoundedRectangle(cornerRadius: 7))
+        .font(字体(14, 已选 ? .bold : .regular))
+        .foregroundStyle(已选 ? 正文色 : 工作台配色.次级正文)
+        .background(已选 ? 选中行色 : .clear, in: RoundedRectangle(cornerRadius: 9))
         .accessibilityAddTraits(已选 ? .isSelected : [])
     }
 
@@ -1221,23 +1236,34 @@ struct 录音匣: View {
 
     private func 详情(_ 条目: 本机录音库.条目, 标签页: 整理控制器.类型?, 下一条: 本机录音库.条目?,
                     待处理队列: [本机录音库.条目]?,
-                    窗口宽度: CGFloat, 边距: CGFloat, 内容宽度: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            栏头(高度: 50) {
+                    窗口宽度: CGFloat, 主区宽度: CGFloat, 边距: CGFloat) -> some View {
+        let 只读 = 条目.删除 != nil
+        let 正文边距 = 只读 ? min(42, max(16, 窗口宽度 * 0.03)) : 边距
+        return VStack(spacing: 0) {
+            栏头(高度: 只读 ? 36 : 50, 内距: 只读 ? 正文边距 : 13, 底线: !只读) {
                 Button(action: 关闭详情) {
-                    Label("返回\(范围名称)", systemImage: "chevron.left").lineLimit(1)
+                    Label {
+                        Text("返回\(范围名称)")
+                    } icon: {
+                        if 只读 { 界面图标.向左箭头.图像(19) }
+                        else { Image(systemName: "chevron.left") }
+                    }
+                        .font(只读 ? 字体(14) : nil)
+                        .foregroundStyle(只读 ? 工作台配色.辅助操作 : 正文色)
+                        .lineLimit(1)
                 }
                 .buttonStyle(.plain)
                 .focusable()
                 .focused($焦点, equals: .返回)
                 Spacer(minLength: 4)
-                if 条目.删除 != nil {
+                if 只读 {
                     Button("恢复录音") {
                         执行录音操作 {
                             try 控制器.恢复([条目.id])
                             关闭详情()
                         }
                     }
+                    .buttonStyle(回收站恢复按钮样式())
                     .disabled(条目.删除 == .清理中)
                 } else {
                     if 待处理队列 != nil {
@@ -1275,73 +1301,94 @@ struct 录音匣: View {
                     .accessibilityLabel(条目.已加星 == true ? "取消加星" : "加星")
                 }
             }
+            .padding(.top, 只读 ? 21 : 0)
+            .padding(.bottom, 只读 ? 16 : 0)
             if let 错误 {
                 异常提示(错误) {
                     Button("关闭") { self.错误 = nil }
                 }
                 .padding(.horizontal, 边距)
             }
-            if 条目.删除 != nil {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(条目.标题).font(字体(24, .semibold))
-                    Text("\(条目.录制时间?.formatted() ?? "日期未知") · \(时长(条目))").foregroundStyle(次要色)
+            let 定位 = 详情命中.flatMap { $0.命中.编号 == 条目.编号 ? $0 : nil }
+            let 详情时长 = 回听时间(条目.时长, 总时长: 条目.时长)
+            let 录制日期 = 条目.录制时间.map { 日期 in
+                if 只读 {
+                    return 日期.formatted(.verbatim(
+                        "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
+                        locale: Locale(identifier: "en_US_POSIX"), timeZone: 录音匣控制器.录音列表时区,
+                        calendar: Calendar(identifier: .gregorian)
+                    ))
                 }
-                .padding(边距)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .id(条目.编号)
-                .onAppear { 回听记录.清除() }
-            } else {
-                let 定位 = 详情命中.flatMap { $0.命中.编号 == 条目.编号 ? $0 : nil }
-                let 详情时长 = 回听时间(条目.时长, 总时长: 条目.时长)
-                let 录制日期 = 条目.录制时间?.formatted(date: .numeric, time: .shortened) ?? "日期未知"
-                let 队列 = 队列已展开 ? 待处理队列?.map { 录音 in
-                    录音整理队列.条目(录音: 录音, 说明: 队列行说明(录音.id))
-                } : nil
-                录音回听(
-                    标题: 条目.标题,
-                    保存标题: { try 控制器.保存标题($0, 编号: 条目.编号) },
-                    窗口宽度: 窗口宽度,
-                    内容宽度: 内容宽度,
-                    边距: 边距,
-                    处理下一条: 下一条.map { 下一条 in
-                        {
-                            guard 待处理队列 == nil || 主状态(条目) == .已整理 else { return }
-                            打开录音(下一条)
-                        }
-                    },
-                    来自待处理: 待处理队列 != nil, 队列: 队列, 打开队列录音: 打开录音,
-                    录制信息: "\(录制日期) · \(详情时长)",
-                    录音状态: 主状态(条目).rawValue,
-                    文件: 控制器.回听文件(编号: 条目.编号),
-                    标记: 条目.标记,
-                    次要色: 次要色,
-                    边线色: 边线色,
-                    编号: 条目.编号, 转录: 转录, 整理: 整理, 搜索: 定位?.搜索 ?? "",
-                    初始整理页: 标签页 ?? ((当前范围 == .待整理 || 当前范围 == .待处理) && 转录.文字稿列表[条目.编号]?.有文字 == true
-                        ? 待整理项(条目.编号).first : nil),
-                    初始文字稿: 从转录打开编号 == 条目.编号
-                        || (待处理队列 != nil && 转录.文字稿列表[条目.编号]?.有文字 != true),
-                    正在配置转录: 转录设置来源?.编号 == 条目.编号 && 转录设置来源?.从列表 == false,
-                    转录操作: { 开始转录(条目, 从列表: false) },
-                    标签页: 标签页, 标签定位: 标签定位, 打开标签: 打开标签,
-                    编辑标签键: 编辑标签键, 编辑标签: 显示标签选择器,
-                    标签入口已消失: { 范围标题聚焦 = true },
-                    命中帧: 定位?.命中.帧, 命中页: 定位?.命中.页面, 命中事项: 定位?.命中.事项,
-                    搜索定位序号: 定位?.序号,
-                    备份: 备份, 库版本: 备份.库版本, 位置记录: 回听记录, 录音匣控制: 控制器,
-                    继续回听: 继续回听进度, 显示回听错误: { 错误 = $0 }
-                )
-                .id([Int(条目.编号), 备份.库版本])
-            }
+                return 日期.formatted(date: .numeric, time: .shortened)
+            } ?? "日期未知"
+            let 队列 = 队列已展开 ? 待处理队列?.map { 录音 in
+                录音整理队列.条目(录音: 录音, 说明: 队列行说明(录音.id))
+            } : nil
+            录音回听(
+                标题: 条目.标题,
+                保存标题: { try 控制器.保存标题($0, 编号: 条目.编号) },
+                只读: 只读,
+                录音时长: 条目.时长,
+                窗口宽度: 窗口宽度,
+                内容宽度: 主区宽度 - 2 * 正文边距,
+                边距: 正文边距,
+                处理下一条: 下一条.map { 下一条 in
+                    {
+                        guard 待处理队列 == nil || 主状态(条目) == .已整理 else { return }
+                        打开录音(下一条)
+                    }
+                },
+                来自待处理: 待处理队列 != nil, 队列: 队列, 打开队列录音: 打开录音,
+                录制信息: 只读 ? "\(录制日期)   \(详情时长)" : "\(录制日期) · \(详情时长)",
+                录音状态: 只读 ? "已删除" : 主状态(条目).rawValue,
+                文件: 控制器.回听文件(编号: 条目.编号),
+                标记: 条目.标记,
+                次要色: 次要色,
+                边线色: 边线色,
+                编号: 条目.编号, 转录: 转录, 整理: 整理, 搜索: 定位?.搜索 ?? "",
+                初始整理页: 标签页 ?? ((当前范围 == .待整理 || 当前范围 == .待处理) && 转录.文字稿列表[条目.编号]?.有文字 == true
+                    ? 待整理项(条目.编号).first : nil),
+                初始文字稿: 从转录打开编号 == 条目.编号
+                    || (待处理队列 != nil && 转录.文字稿列表[条目.编号]?.有文字 != true),
+                正在配置转录: 转录设置来源?.编号 == 条目.编号 && 转录设置来源?.从列表 == false,
+                转录操作: { 开始转录(条目, 从列表: false) },
+                标签页: 标签页, 标签定位: 标签定位, 打开标签: 打开标签,
+                编辑标签键: 编辑标签键, 编辑标签: 显示标签选择器,
+                标签入口已消失: { 范围标题聚焦 = true },
+                命中帧: 定位?.命中.帧, 命中页: 定位?.命中.页面, 命中事项: 定位?.命中.事项,
+                搜索定位序号: 定位?.序号,
+                备份: 备份, 库版本: 备份.库版本, 位置记录: 回听记录, 录音匣控制: 控制器,
+                继续回听: 继续回听进度, 显示回听错误: { 错误 = $0 }
+            )
+            .id([Int(条目.编号), 备份.库版本, 条目.删除 == nil ? 0 : 1])
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func 栏头<内容: View>(高度: CGFloat = 50, @ViewBuilder _ 内容: () -> 内容) -> some View {
+    private struct 回收站恢复按钮样式: ButtonStyle {
+        @Environment(\.isEnabled) private var 可用
+        @State private var 悬停 = false
+
+        func makeBody(configuration: Configuration) -> some View {
+            let 边框 = RoundedRectangle(cornerRadius: 8)
+            configuration.label
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(工作台配色.正文)
+                .padding(.horizontal, 11)
+                .frame(height: 36)
+                .background(悬停 || configuration.isPressed ? 工作台配色.选中 : 工作台配色.控件, in: 边框)
+                .overlay { 边框.strokeBorder(工作台配色.边线).allowsHitTesting(false) }
+                .opacity(可用 ? 1 : 0.5)
+                .onHover { 悬停 = $0 }
+        }
+    }
+
+    private func 栏头<内容: View>(高度: CGFloat = 50, 内距: CGFloat = 13, 底线: Bool = true,
+                               @ViewBuilder _ 内容: () -> 内容) -> some View {
         HStack(spacing: 9, content: 内容)
-            .padding(.horizontal, 13)
+            .padding(.horizontal, 内距)
             .frame(height: 高度)
-            .overlay(alignment: .bottom) { 横线 }
+            .overlay(alignment: .bottom) { if 底线 { 横线 } }
     }
 
     private var 横线: some View { 边线色.frame(height: 1).allowsHitTesting(false) }

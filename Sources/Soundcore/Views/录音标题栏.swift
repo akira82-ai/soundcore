@@ -8,9 +8,10 @@ struct 录音标题栏: View {
     let 稿: 转录控制器.文字稿?
     let 整理: 整理控制器
     let 内容宽度: CGFloat
+    let 只读标题字号: CGFloat
     let 录制信息: String
     let 录音状态: String
-    let 保存: (String) throws -> Void
+    let 保存: ((String) throws -> Void)?
     @State private var 草稿: String?
     @State private var 保存错误: String?
     @State private var 退出编辑序号 = 0
@@ -30,10 +31,14 @@ struct 录音标题栏: View {
     }
 
     private var 窄详情: Bool {
-        let 标题宽 = (标题 as NSString).size(withAttributes: [.font: 录音标题输入框.标题字体]).width
+        let 只读字体 = NSFont(name: "PingFangSC-Semibold", size: 只读标题字号)
+            ?? NSFont.boldSystemFont(ofSize: 只读标题字号)
+        let 标题字体 = 保存 == nil ? 只读字体 : 录音标题输入框.标题字体
+        let 标题宽 = (标题 as NSString).size(withAttributes: [.font: 标题字体]).width
         let 信息宽 = ("\(录制信息) · \(录音状态)" as NSString)
             .size(withAttributes: [.font: NSFont.systemFont(ofSize: Self.元信息字号)]).width
-        return min(标题宽 + 4, 378) + max(信息宽 + 8, 稿?.有文字 == true ? 120 : 0) + 14 > 内容宽度
+        let 操作宽度 = 保存 != nil && 稿?.有文字 == true ? 120 : 0
+        return min(标题宽 + 4, 378) + max(信息宽 + 8, CGFloat(操作宽度)) + 14 > 内容宽度
     }
 
     var body: some View {
@@ -42,29 +47,41 @@ struct 录音标题栏: View {
             let 布局 = 窄详情 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                 : AnyLayout(HStackLayout(alignment: .bottom, spacing: 14))
             布局 {
-                输入框
-                    .onGeometryChange(for: Bool.self) { 几何 in
-                        几何.size.height <= 单行高度 + 1
-                    } action: { 标题单行 = $0 }
-                    .frame(maxWidth: 486, alignment: .leading)
+                Group {
+                    if 保存 != nil {
+                        输入框
+                            .onGeometryChange(for: Bool.self) { 几何 in
+                                几何.size.height <= 单行高度 + 1
+                            } action: { 标题单行 = $0 }
+                    } else {
+                        Text(标题).font(.custom("PingFangSC-Semibold", fixedSize: 只读标题字号))
+                            .tracking(-只读标题字号 * 0.055)
+                            .fixedSize(horizontal: false, vertical: true)
+                            // 对齐原型标题行框，去掉 SwiftUI 字体行框多出的上下留白。
+                            .padding(.vertical, -4)
+                            .accessibilityAddTraits(.isHeader)
+                            .textSelection(.enabled)
+                    }
+                }
+                    .frame(maxWidth: 保存 == nil ? .infinity : 486, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if 窄详情 {
                     HStack(spacing: 8) {
                         元信息.frame(maxWidth: .infinity, alignment: .leading)
-                        操作.fixedSize()
+                        if 保存 != nil { 操作.fixedSize() }
                     }
                 } else {
                     VStack(alignment: .trailing, spacing: 3) {
-                        操作
+                        if 保存 != nil { 操作 }
                         元信息
                     }
                     .fixedSize()
                     // 标题是 AppKit 输入框，需补偿两种字体在末行下方保留的空间差。
-                    .padding(.bottom, max(0, Self.同排元信息底部留白 - (标题单行 ? 1.5 : 0)))
+                    .padding(.bottom, 保存 == nil ? 2 : max(0, Self.同排元信息底部留白 - (标题单行 ? 1.5 : 0)))
                 }
             }
             if let 保存错误 { 异常提示("标题保存失败 · \(保存错误)") }
-            if let 状态 = 整理.标题建议列表[编号] {
+            if 保存 != nil, let 状态 = 整理.标题建议列表[编号] {
                 HStack(spacing: 8) {
                     Group {
                         switch 状态 {
@@ -244,6 +261,7 @@ struct 录音标题栏: View {
 
     @discardableResult
     private func 提交(_ 文字: String, 离开: Bool = false) -> Bool {
+        guard let 保存 else { return false }
         let 新标题 = 规范化(文字)
         do {
             if 新标题 != 标题 && !(离开 && 新标题.isEmpty) { try 保存(新标题) }
