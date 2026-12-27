@@ -480,7 +480,11 @@ struct 录音回听: View {
         return VStack(alignment: .leading, spacing: 10) {
             if 只读 {
                 if !已有 {
-                    Text(当前页签.空状态).font(.system(size: 12)).foregroundStyle(次要色)
+                    if 类型 == .待办 {
+                        关键事项只读空态(当前页签.空状态)
+                    } else {
+                        Text(当前页签.空状态).font(.system(size: 12)).foregroundStyle(次要色)
+                    }
                 } else {
                     let 标签 = 整理.标签(键)
                     if !标签.isEmpty {
@@ -559,7 +563,13 @@ struct 录音回听: View {
                         Button("重试保存") { 保存事项正文() }
                     }
                 }
-                if 待办.isEmpty { Text("未发现关键事项").foregroundStyle(次要色) }
+                if 待办.isEmpty {
+                    if 只读 {
+                        关键事项只读空态("未发现关键事项")
+                    } else {
+                        Text("未发现关键事项").foregroundStyle(次要色)
+                    }
+                }
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(整理控制器.事项类别.allCases, id: \.self) { 类别 in
                         let 同类 = 待办.filter { $0.显示类别 == 类别 }
@@ -573,7 +583,7 @@ struct 录音回听: View {
                                         .foregroundStyle(次要色)
                                 }
                                 .font(.custom("PingFang SC", fixedSize: 12))
-                                .padding(.bottom, 3)
+                                .padding(.bottom, 只读 ? 0 : 3)
                                 .accessibilityAddTraits(.isHeader)
                                 ForEach(同类) { 条 in
                                     关键事项行(
@@ -589,7 +599,9 @@ struct 录音回听: View {
                                         取消删除: { 待确认删除 = nil }
                                     )
                                     .id(条.id)
-                                    .overlay(alignment: .bottom) { 边线色.frame(height: 1) }
+                                    .overlay(alignment: .bottom) {
+                                        (只读 ? 工作台配色.边线 : 边线色).frame(height: 1)
+                                    }
                                 }
                             }
                         }
@@ -603,6 +615,15 @@ struct 录音回听: View {
                 }
             }
         }
+    }
+
+    private func 关键事项只读空态(_ 说明: String) -> some View {
+        Text(说明)
+            .font(.custom("PingFang SC", fixedSize: 14))
+            .foregroundStyle(工作台配色.次要文字)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 49)
+            .padding(.bottom, 34)
     }
 
     private func 开始编辑事项(_ 条: 整理控制器.待办) {
@@ -1588,10 +1609,11 @@ private struct 关键事项行: View {
     @State private var 悬停按钮 = false
 
     private var 强调: Bool { 悬停按钮 || 焦点.wrappedValue == .删除(事项.id) }
+    private var 只读: Bool { 已确认 == nil }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            HStack(alignment: .top, spacing: 6) {
+            HStack(alignment: .top, spacing: 只读 ? 13 : 6) {
                 Group {
                     if let 已确认 {
                         Toggle(事项.正文, isOn: 已确认)
@@ -1599,11 +1621,11 @@ private struct 关键事项行: View {
                             .focusable()
                             .focused(焦点, equals: .事项(事项.id))
                     } else {
-                        关键事项勾选标记(已选: 事项.完成)
+                        关键事项勾选标记(已选: 事项.完成, 只读: true)
                             .accessibilityLabel(事项.完成 ? "已完成" : "未完成")
                     }
                 }
-                .alignmentGuide(.top) { 尺寸 in 尺寸[VerticalAlignment.center] - 10.5 }
+                .alignmentGuide(.top) { 尺寸 in 尺寸[VerticalAlignment.center] - (只读 ? 9.5 : 10.5) }
                 if let 编辑正文 {
                     关键事项输入框(正文: 编辑正文, 结束编辑: 结束编辑)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1637,7 +1659,10 @@ private struct 关键事项行: View {
                 }
             }
         }
-        .padding(.vertical, 10.5)
+        .frame(minHeight: 只读 ? 23 : nil, alignment: .topLeading)
+        .padding(.vertical, 只读 ? 11 : 10.5)
+        .padding(.leading, 只读 ? 9 : 0)
+        .padding(.trailing, 只读 ? 5 : 0)
         .contentShape(Rectangle())
         .onHover { 悬停行 = $0 }
     }
@@ -1646,7 +1671,8 @@ private struct 关键事项行: View {
         Text(事项.正文)
             .font(.custom("PingFang SC", fixedSize: 14))
             .lineSpacing(1)
-            .foregroundStyle(.primary)
+            .strikethrough(只读 && 事项.完成)
+            .foregroundStyle(只读 ? (事项.完成 ? 工作台配色.次要文字 : 工作台配色.正文) : .primary)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1668,21 +1694,27 @@ private struct 关键事项勾选样式: ToggleStyle {
 
 private struct 关键事项勾选标记: View {
     let 已选: Bool
+    var 只读 = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 3)
-            .fill(已选 ? 工作台配色.强调 : 工作台配色.控件)
+        let 圆角: CGFloat = 只读 ? 2 : 3
+        let 尺寸: CGFloat = 只读 ? 13 : 14
+        let 未选底色 = 只读 ? Color(white: 0.20) : 工作台配色.控件
+        let 未选边色 = 只读 ? Color(white: 0.38) : 工作台配色.次要文字
+
+        RoundedRectangle(cornerRadius: 圆角)
+            .fill(已选 ? 工作台配色.强调 : 未选底色)
             .overlay {
                 if 已选 {
                     Image(systemName: "checkmark")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(工作台配色.强调前景)
                 } else {
-                    RoundedRectangle(cornerRadius: 3)
-                        .strokeBorder(工作台配色.次要文字)
+                    RoundedRectangle(cornerRadius: 圆角)
+                        .strokeBorder(未选边色)
                 }
             }
-            .frame(width: 14, height: 14)
+            .frame(width: 尺寸, height: 尺寸)
     }
 }
 
