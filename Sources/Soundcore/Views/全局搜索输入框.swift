@@ -22,9 +22,10 @@ struct 全局搜索输入框: NSViewRepresentable {
         输入框.usesSingleLineMode = true
         输入框.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         输入框.delegate = context.coordinator
-        DispatchQueue.main.async { [weak 输入框] in
-            guard let 输入框 else { return }
-            输入框.window?.makeFirstResponder(输入框)
+        let 协调器 = context.coordinator
+        DispatchQueue.main.async { [weak 输入框, weak 协调器] in
+            guard let 输入框, let 窗口 = 输入框.window, 窗口.makeFirstResponder(输入框) else { return }
+            协调器?.视图.已聚焦 = 输入框.currentEditor() != nil
         }
         return 输入框
     }
