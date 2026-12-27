@@ -138,7 +138,10 @@ struct 录音回听: View {
     @State private var 当前页签: 页签 = .文字稿
 
     private var 页内关键词: String { 原文查询.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var 文字稿高亮词: String { 页内关键词.isEmpty ? 搜索 : 页内关键词 }
+    private var 文字稿高亮词: String {
+        if 命中帧 != nil { return 页内关键词 }
+        return 页内关键词.isEmpty ? 搜索 : 页内关键词
+    }
     private var 当前原文命中: 原文命中? {
         原文命中序号.map { 原文命中列表[$0] }
     }
@@ -590,6 +593,7 @@ struct 录音回听: View {
                                         事项: 条,
                                         已确认: 只读 ? nil : Binding(
                                             get: { 条.完成 }, set: { _ in 整理.切换待办(编号, 条.id) }),
+                                        搜索命中: 命中事项 == 条.id,
                                         待确认删除: 待确认删除 == 条.id,
                                         编辑正文: 编辑事项 == 条.id ? $事项正文 : nil,
                                         焦点: $事项焦点,
@@ -1133,6 +1137,9 @@ struct 录音回听: View {
                 let 只读高亮 = 只读 && 块.切片.contains {
                     稿.段落列表[$0].开始帧 == (当前段落帧 ?? 稿.段落列表.first?.开始帧)
                 }
+                let 全局命中 = 命中帧 != nil && 命中帧 == 当前段落帧 && 块.切片.contains {
+                    稿.段落列表[$0].开始帧 == 命中帧
+                }
                 VStack(alignment: .leading, spacing: 0) {
                     if let 主题索引 {
                         let 下组起点 = 主题.dropFirst(主题索引 + 1).first?.start ?? 稿.段落列表.count
@@ -1169,11 +1176,11 @@ struct 录音回听: View {
                             聚焦段落 = 展开切片
                         }
                     } else {
-                        合并正文(块, 稿: 稿, 可编辑: 可编辑, 滚动: 滚动)
+                        合并正文(块, 稿: 稿, 可编辑: 可编辑, 滚动: 滚动, 全局命中: 全局命中)
                     }
                 }
-                .padding(.top, 只读 ? 10 : 0)
-                .background(只读高亮 ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 10))
+                .padding(.top, 只读 || 全局命中 ? 10 : 0)
+                .background(只读高亮 || 全局命中 ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 10))
                 .coordinateSpace(name: 阅读块坐标(帧: 稿.段落列表[索引].开始帧))
                 .id(稿.段落列表[索引].开始帧)
             }
@@ -1205,11 +1212,11 @@ struct 录音回听: View {
     }
 
     private func 合并正文(_ 块: 转录控制器.文字稿.阅读块, 稿: 转录控制器.文字稿,
-                          可编辑: Bool, 滚动: ScrollViewProxy) -> some View {
+                          可编辑: Bool, 滚动: ScrollViewProxy, 全局命中: Bool) -> some View {
         let 首片 = 块.切片.lowerBound
         let 段落 = 稿.段落列表
         let 首帧 = 段落[首片].开始帧
-        return 时间轴阅读块(段落[首片], 采样率: 稿.采样率, 高亮整行: false) {
+        return 时间轴阅读块(段落[首片], 采样率: 稿.采样率, 高亮整行: false, 强调左线: 全局命中) {
             VStack(alignment: .leading, spacing: 5) {
                 if let 正文 = 合并文字(块.切片, 段落: 段落) {
                     原文定位层(正文).overlayPreferenceValue(Text.LayoutKey.self) { 布局 in
@@ -1268,7 +1275,7 @@ struct 录音回听: View {
         for 索引 in 切片 {
             let 段 = 段落[索引]
             guard let 文字 = 段.文字, !文字.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-            let 已定位 = 当前段落帧 == 段.开始帧
+            let 已定位 = 当前段落帧 == 段.开始帧 && 命中帧 != 段.开始帧
             let 文字片段 = 文字稿文字(文字, 帧: 段.开始帧, 切片: 阅读切片(索引: 索引), 定位: 已定位)
             if let 已有正文 = 正文 {
                 let 间距 = 上一末字?.isASCII == true && 上一末字?.isWhitespace == false &&
@@ -1329,10 +1336,11 @@ struct 录音回听: View {
     }
 
     private func 时间轴阅读块<内容: View>(_ 段: 转录控制器.段落, 采样率: Double,
-                                        高亮整行: Bool = true, @ViewBuilder 正文: () -> 内容) -> some View {
+                                        高亮整行: Bool = true, 强调左线: Bool = false,
+                                        @ViewBuilder 正文: () -> 内容) -> some View {
         let 秒 = Double(段.开始帧) / 采样率
         let 已定位 = 当前段落帧 == 段.开始帧
-        let 高亮边线 = 高亮整行 && (已定位 || (只读 && 当前段落帧 == nil && 段.开始帧 == 转录.文字稿列表[编号]?.段落列表.first?.开始帧))
+        let 高亮边线 = 强调左线 || (高亮整行 && (已定位 || (只读 && 当前段落帧 == nil && 段.开始帧 == 转录.文字稿列表[编号]?.段落列表.first?.开始帧)))
         return HStack(alignment: .top, spacing: 8) {
             Color.clear.frame(width: 60, height: 22).accessibilityHidden(true)
             正文()
@@ -1375,7 +1383,8 @@ struct 录音回听: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 10)
-        .background(!只读 && 已定位 && 高亮整行 ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 10))
+        .background(!只读 && 已定位 && 高亮整行 && 命中帧 != 段.开始帧 ? 工作台配色.选中 : .clear,
+                    in: RoundedRectangle(cornerRadius: 10))
     }
 
     @ViewBuilder
@@ -1617,6 +1626,7 @@ private struct 段落导航按钮样式: ButtonStyle {
 private struct 关键事项行: View {
     let 事项: 整理控制器.待办
     let 已确认: Binding<Bool>?
+    let 搜索命中: Bool
     let 待确认删除: Bool
     let 编辑正文: Binding<String>?
     let 焦点: FocusState<关键事项焦点?>.Binding
@@ -1693,6 +1703,15 @@ private struct 关键事项行: View {
             .strikethrough(只读 && 事项.完成)
             .foregroundStyle(只读 ? (事项.完成 ? 工作台配色.次要文字 : 工作台配色.正文) : .primary)
             .fixedSize(horizontal: false, vertical: true)
+            .overlay {
+                if 搜索命中 && 焦点.wrappedValue == .事项(事项.id) {
+                    RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder(设置配色.焦点绿)
+                        .padding(-2)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

@@ -10,7 +10,7 @@ struct 录音匣弹窗层<内容: View>: View {
 
     var body: some View {
         GeometryReader { 几何 in
-            let 顶部 = 顶部居中 ? min(72, max(12, 几何.size.height * 0.09)) : 12
+            let 顶部 = 顶部居中 ? min(40, max(12, 几何.size.height * 0.04)) : 12
             let 可用高度 = max(0, 几何.size.height - 顶部 - 12)
             let 对齐: Alignment = 顶部居中 ? .top : .center
             ZStack(alignment: 对齐) {

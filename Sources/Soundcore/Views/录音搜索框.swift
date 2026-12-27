@@ -3,6 +3,8 @@ import SoundcoreKit
 import SwiftUI
 
 struct 录音搜索框: View {
+    private static let 结果行高度: CGFloat = 56
+
     private struct 查询: Equatable {
         let 关键词: String
         let 录音: [本机录音库.条目]
@@ -34,9 +36,10 @@ struct 录音搜索框: View {
 
     var body: some View {
         let 查询 = 当前查询
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("搜索全部内容").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Text("搜索全部内容").font(.system(size: 17, weight: .bold))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(action: 关闭) { Image(systemName: "xmark") }
                     .buttonStyle(.plain)
@@ -44,6 +47,8 @@ struct 录音搜索框: View {
                     .modifier(设置焦点线(圆角: 4))
                     .accessibilityLabel("关闭搜索")
             }
+            .frame(height: 26)
+            .padding(.bottom, 3)
             HStack(spacing: 6) {
                 全局搜索输入框(输入: $输入, 已聚焦: $搜索聚焦, 提交: 提交, 移动: 移动, 取消: 关闭)
                     .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
@@ -51,21 +56,21 @@ struct 录音搜索框: View {
                     ProgressView().controlSize(.small).accessibilityLabel("正在搜索")
                 }
             }
-            .padding(.horizontal, 8)
-            .frame(height: 34)
-            .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 7))
-            .弹窗焦点边线(搜索聚焦, 边框: 工作台配色.边线)
+            .padding(.horizontal, 12)
+            .frame(height: 42)
+            .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 8))
+            .弹窗焦点边线(搜索聚焦, 圆角: 8, 边框: 工作台配色.边线)
 
             if !结果.isEmpty {
                 ScrollViewReader { 滚动 in
                     ScrollView {
-                        LazyVStack(spacing: 3) {
+                        LazyVStack(spacing: 0) {
                             ForEach(Array(结果.enumerated()), id: \.offset) { 索引, 条目 in
                                 搜索结果行(条目, 索引: 索引, 关键词: 已返回?.关键词 ?? "").id(索引)
                             }
                         }
                     }
-                    .frame(height: min(CGFloat(结果.count) * 51, 高度 * 0.55, 490))
+                    .frame(height: min(CGFloat(结果.count) * Self.结果行高度, 高度 * 0.55, 490))
                     .disabled(已返回 != 查询)
                     .onChange(of: 已返回) { 滚动.scrollTo(0, anchor: .top) }
                     .onChange(of: 当前项) { _, 索引 in
@@ -73,14 +78,21 @@ struct 录音搜索框: View {
                     }
                 }
             } else if 已返回 == 查询 && !查询.关键词.isEmpty {
-                Text("没有找到匹配内容").foregroundStyle(工作台配色.次要文字)
+                Text("没有找到匹配内容")
+                    .font(.system(size: 14))
+                    .foregroundStyle(工作台配色.次要文字)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 15)
+                    .frame(maxWidth: .infinity, minHeight: 90)
             }
         }
-        .padding(16)
-        .frame(width: 490, alignment: .leading)
+        .padding(18)
+        .frame(maxWidth: 540, alignment: .leading)
         .foregroundStyle(工作台配色.正文)
-        .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(工作台配色.边线).allowsHitTesting(false) }
+        .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(工作台配色.边线).allowsHitTesting(false) }
+        .shadow(color: .black.opacity(0.30), radius: 24, y: 12)
+        .padding(.horizontal, 14)
         .onChange(of: 输入) {
             if 输入.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !已提交.isEmpty {
                 已提交 = ""
@@ -94,27 +106,33 @@ struct 录音搜索框: View {
     }
 
     private func 搜索结果行(_ 条目: 全局搜索.命中, 索引: Int, 关键词: String) -> some View {
-        Button {
+        let 片段: String
+        let 显示录音标签 = 条目.位置 == .最近录音 || 条目.位置 == .标题
+        if 显示录音标签 {
+            let 标签 = Self.录音标签(条目.编号, 整理: 整理)
+            片段 = 标签.isEmpty ? "录音" : 标签.joined(separator: " · ")
+        } else {
+            片段 = 条目.片段
+        }
+        return Button {
             前往(索引)
         } label: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 9) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(高亮(条目.标题, 搜索: 条目.位置 == .标题 ? 关键词 : "")).font(.system(size: 14, weight: .semibold))
-                    if 条目.位置 != .标题 {
-                        Text(高亮(条目.片段, 搜索: 关键词)).font(.system(size: 12))
-                            .foregroundStyle(工作台配色.次要文字)
-                    }
+                    Text(高亮(片段, 搜索: 显示录音标签 ? "" : 关键词)).font(.system(size: 12))
+                        .foregroundStyle(工作台配色.次级正文)
                 }
                 .lineLimit(1)
-                Spacer(minLength: 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Text(类别(条目))
                     .font(.system(size: 11))
-                    .foregroundStyle(工作台配色.次要文字)
+                    .foregroundStyle(工作台配色.次级正文)
                     .fixedSize()
             }
             .padding(.horizontal, 8)
-            .frame(height: 48)
-            .background(当前项 == 索引 ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .frame(height: Self.结果行高度)
+            .background(当前项 == 索引 ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
