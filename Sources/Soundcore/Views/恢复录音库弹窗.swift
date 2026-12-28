@@ -63,8 +63,8 @@ struct 本地备份恢复: View {
                 DispatchQueue.main.async { 显示覆盖警示() }
             }
         }
-        .onExitCommand {
-            guard !正在恢复 else { return }
+        .onKeyPress(.escape) {
+            guard !正在恢复 else { return .handled }
             if 选择 != nil, !已完成 {
                 选择 = nil
                 错误 = nil
@@ -72,6 +72,7 @@ struct 本地备份恢复: View {
             } else {
                 关闭()
             }
+            return .handled
         }
         .task {
             defer { 正在读取 = false }
