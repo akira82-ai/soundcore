@@ -29,8 +29,8 @@ struct 应用设置: View {
                         if let 版本号 = 更新.版本号 {
                             设置行("当前版本") {
                                 Text("v\(版本号)").monospacedDigit()
-                                if 更新.当前状态 == .检查中 {
-                                    Text("正在检查更新…")
+                                if let 提示 = 检查更新提示 {
+                                    Text(提示)
                                         .font(.system(size: 11))
                                         .foregroundStyle(设置配色.次要文字)
                                 }
@@ -74,6 +74,14 @@ struct 应用设置: View {
             读取配置()
         }
         .onDisappear { 结束编辑() }
+    }
+
+    private var 检查更新提示: String? {
+        switch 更新.当前状态 {
+        case .检查中: "正在检查更新…"
+        case .已是最新版: "已是最新版"
+        default: nil
+        }
     }
 
     private func 设置分区<内容: View>(_ 标题: String, 首个: Bool = false, @ViewBuilder 内容视图: () -> 内容) -> some View {
