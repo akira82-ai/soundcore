@@ -155,15 +155,13 @@ struct 本地备份恢复: View {
 
     private func 覆盖提示(_ 条目: 可恢复备份) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("注意：") + Text("将覆盖当前录音库的全部内容").bold()
+            Text("注意：\(Text("将覆盖当前录音库的全部内容").bold())。")
             if !条目.含音频 {
                 Text("这份备份不含音频文件，恢复后无法播放备份中的录音。")
             }
         }
         .foregroundStyle(设置配色.警示文字)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(9)
-        .background(设置配色.色(0x38262F), in: RoundedRectangle(cornerRadius: 7))
     }
 
     private var 操作: some View {
