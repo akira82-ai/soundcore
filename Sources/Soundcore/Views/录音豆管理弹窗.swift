@@ -84,7 +84,7 @@ struct 录音豆管理弹窗: View {
                 .accessibilityHidden(底部提示.isEmpty)
                 .padding(.top, 9)
 
-            操作按钮("扫描新设备", 宽度: 84, 高度: 35, 转圈: 设备.正在管理扫描) {
+            操作按钮("扫描新设备", 宽度: 84, 高度: 35, 转圈: 设备.正在管理扫描, 转圈文字: "扫描中…") {
                 确认移除 = nil
                 设备.管理扫描()
             }
@@ -117,6 +117,7 @@ struct 录音豆管理弹窗: View {
         if let 确认移除 {
             return 确认移除 == 设备.当前设备标识 ? "移除后，这台录音豆会断开" : "再次点击确认移除连接记录"
         }
+        if 设备.正在管理扫描 { return "正在查找附近的录音豆…" }
         if !设备.管理提示.isEmpty { return 设备.管理提示 }
         if 设备.在等上次的设备 { return "正在回连上次的录音豆…" }
         if 设备.切换受限 { return "同步结束后可切换设备" }
@@ -299,13 +300,17 @@ struct 录音豆管理弹窗: View {
 
     @ViewBuilder
     private func 操作按钮(_ 标题: String, 宽度: CGFloat = 40, 高度: CGFloat = 28, 字号: CGFloat = 12,
-                        转圈: Bool = false, 确认: Bool = false, 焦点: FocusState<Bool>.Binding? = nil,
+                        转圈: Bool = false, 转圈文字: String? = nil, 确认: Bool = false,
+                        焦点: FocusState<Bool>.Binding? = nil,
                         移除设备: String? = nil, 无障碍名称: String? = nil,
                         操作: @escaping () -> Void) -> some View {
         let 按钮 = Button(action: 操作) {
             Group {
                 if 转圈 {
-                    录音豆转圈().accessibilityHidden(true)
+                    HStack(spacing: 5) {
+                        录音豆转圈().accessibilityHidden(true)
+                        if let 转圈文字 { Text(转圈文字).font(.system(size: 字号)).fixedSize() }
+                    }
                 } else if 移除设备 != nil {
                     ZStack {
                         Text(标题).font(.system(size: 字号)).opacity(确认 ? 0 : 1)
@@ -320,7 +325,7 @@ struct 录音豆管理弹窗: View {
         }
         .buttonStyle(录音豆操作样式(确认: 确认))
         .弹窗键盘按钮(执行: 操作)
-        .accessibilityLabel(无障碍名称 ?? (转圈 ? "正在\(标题)" : 标题))
+        .accessibilityLabel(无障碍名称 ?? (转圈 ? (转圈文字 ?? "正在\(标题)") : 标题))
         if let 移除设备 {
             按钮
                 .focused($移除入口聚焦, equals: 移除设备)
