@@ -29,6 +29,7 @@ struct 录音豆管理弹窗: View {
     @State private var 修改设备: String?
     @State private var 备注聚焦 = false
     @State private var 确认移除: String?
+    @State private var 刚连接的设备: String?
     @FocusState private var 关闭已聚焦: Bool
     @FocusState private var 备注入口聚焦: String?
     @FocusState private var 移除入口聚焦: String?
@@ -86,6 +87,7 @@ struct 录音豆管理弹窗: View {
 
             操作按钮("扫描新设备", 宽度: 84, 高度: 35, 转圈: 设备.正在管理扫描, 转圈文字: "扫描中…") {
                 确认移除 = nil
+                刚连接的设备 = nil
                 设备.管理扫描()
             }
             .disabled(设备.正在管理扫描 || 设备.正在切换设备 != nil)
@@ -102,6 +104,20 @@ struct 录音豆管理弹窗: View {
         .overlay { RoundedRectangle(cornerRadius: 16, style: .circular).strokeBorder(边线).allowsHitTesting(false) }
         .environment(\.colorScheme, .dark)
         .onAppear(perform: 聚焦关闭)
+        .onChange(of: 设备.正在切换设备) { 原目标, 当前目标 in
+            guard let 原目标, 当前目标 == nil, 设备.当前设备标识 == 原目标 else {
+                刚连接的设备 = nil
+                return
+            }
+            刚连接的设备 = 原目标
+            DispatchQueue.main.async {
+                guard 设备.当前设备标识 == 原目标, 修改设备 == nil else { return }
+                备注入口聚焦 = 原目标
+            }
+        }
+        .onChange(of: 设备.当前设备标识) { _, 当前设备 in
+            if 刚连接的设备 != 当前设备 { 刚连接的设备 = nil }
+        }
         .onKeyPress(.escape) {
             if 修改设备 != nil { 结束备注编辑() }
             else if 确认移除 != nil {
@@ -119,6 +135,7 @@ struct 录音豆管理弹窗: View {
         }
         if 设备.正在管理扫描 { return "正在查找附近的录音豆…" }
         if !设备.管理提示.isEmpty { return 设备.管理提示 }
+        if let 刚连接的设备, 刚连接的设备 == 设备.当前设备标识 { return "连接成功" }
         if 设备.在等上次的设备 { return "正在回连上次的录音豆…" }
         if 设备.切换受限 { return "同步结束后可切换设备" }
         if 新设备.count > 6, !搜索.isEmpty {
