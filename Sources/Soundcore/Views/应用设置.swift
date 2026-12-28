@@ -29,6 +29,11 @@ struct 应用设置: View {
                         if let 版本号 = 更新.版本号 {
                             设置行("当前版本") {
                                 Text("v\(版本号)").monospacedDigit()
+                                if 更新.当前状态 == .检查中 {
+                                    Text("正在检查更新…")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(设置配色.次要文字)
+                                }
                                 Spacer(minLength: 0)
                                 if 更新.可检查 {
                                     版本更新按钮(在设置中: true)
