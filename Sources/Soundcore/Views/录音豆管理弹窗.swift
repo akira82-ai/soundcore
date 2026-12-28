@@ -30,6 +30,7 @@ struct 录音豆管理弹窗: View {
     @State private var 备注聚焦 = false
     @State private var 确认移除: String?
     @FocusState private var 关闭已聚焦: Bool
+    @FocusState private var 备注入口聚焦: String?
 
     private let 边线 = 工作台配色.边线
     private let 正文色 = 工作台配色.正文
@@ -173,7 +174,7 @@ struct 录音豆管理弹窗: View {
                         设备.保存备注(备注, 设备: 历史.id)
                         结束备注编辑()
                     } 取消: { 结束备注编辑() }
-                    .padding(.horizontal, 4)
+                    .padding(.trailing, 4)
                     .frame(height: 26)
                     .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 5))
                     .弹窗焦点边线(备注聚焦, 圆角: 5, 边框: 边线)
@@ -186,8 +187,9 @@ struct 录音豆管理弹窗: View {
                     }
                     .buttonStyle(.plain)
                     .弹窗键盘按钮(执行: 编辑备注)
-                    .frame(height: 22)
-                    .modifier(设置焦点线(圆角: 4))
+                    .frame(height: 26)
+                    .focused($备注入口聚焦, equals: 历史.id)
+                    .弹窗焦点边线(备注入口聚焦 == 历史.id, 圆角: 4)
                     .onHover { 悬停名称 = $0 ? 历史.id : nil }
                     .help("编辑设备备注")
                 }
@@ -225,9 +227,13 @@ struct 录音豆管理弹窗: View {
     }
 
     private func 结束备注编辑() {
+        guard let 原设备 = 修改设备 else { return }
         备注聚焦 = false
         修改设备 = nil
-        聚焦关闭()
+        DispatchQueue.main.async {
+            guard 修改设备 == nil else { return }
+            备注入口聚焦 = 原设备
+        }
     }
 
     private func 聚焦关闭() {
