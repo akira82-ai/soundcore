@@ -67,7 +67,7 @@ struct 录音标签选择器: View {
                     反馈 = nil
                 }), prompt: Text("搜索或新建标签").foregroundStyle(次要色))
                     .textFieldStyle(.plain)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 11)
                     .frame(height: 41)
                     .弹窗焦点边线(搜索聚焦, 圆角: 8, 边框: 边线色)
                     .focused($搜索聚焦)
@@ -221,10 +221,17 @@ struct 录音标签选择器: View {
                 Text(标题)
                 Spacer()
                 if let 已添加 {
-                    Image(systemName: 已添加 ? "checkmark.square.fill" : "square")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(已添加 ? 工作台配色.强调 : 次要色)
-                        .frame(width: 20)
+                    let 边框 = RoundedRectangle(cornerRadius: 2)
+                    边框.fill(已添加 ? 工作台配色.强调 : .clear)
+                        .overlay { 边框.strokeBorder(已添加 ? 工作台配色.强调 : 次要色) }
+                        .overlay {
+                            if 已添加 {
+                                界面图标.勾选.图像(11)
+                                    .foregroundStyle(工作台配色.强调前景)
+                            }
+                        }
+                        .frame(width: 13, height: 13)
+                        .padding(.horizontal, 4)
                         .accessibilityHidden(true)
                 }
             }
@@ -238,7 +245,7 @@ struct 录音标签选择器: View {
         .buttonStyle(.plain)
         .弹窗键盘按钮 { 切换(名称, 清空搜索: 已添加 == nil) }
         .background(高亮 == 名称 || 悬停 == 名称
-                    ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 7))
+                    ? 工作台配色.选中 : .clear)
         .modifier(设置焦点线())
         .onHover { 正在悬停 in
             if 正在悬停 { 悬停 = 名称 }
