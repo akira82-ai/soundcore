@@ -785,7 +785,7 @@ struct 录音匣: View {
                     }
                 } else {
                     if 当前范围 == .全部, 当前标签 == nil, let 回听 = 控制器.最近回听(列表) {
-                        继续回听卡片(回听.录音, 进度: 回听.进度, 宽表: 宽表)
+                        继续回听卡片(回听.录音, 进度: 回听.进度, 窗口宽度: 窗口宽度)
                             .padding(.bottom, 21)
                     }
                     if 显示排序 {
@@ -839,14 +839,14 @@ struct 录音匣: View {
         }
     }
 
-    private func 继续回听卡片(_ 录音: 本机录音库.条目, 进度: 本机录音库.回听进度, 宽表: Bool) -> some View {
+    private func 继续回听卡片(_ 录音: 本机录音库.条目, 进度: 本机录音库.回听进度, 窗口宽度: CGFloat) -> some View {
         HStack(spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("继续回听")
                     .font(字体(12, .semibold))
                     .foregroundStyle(次要色)
                 Text(录音.标题)
-                    .font(字体(宽表 ? 25 : 18, .bold))
+                    .font(字体(min(26, max(18, 窗口宽度 * 0.025)), .bold))
                     .lineLimit(2)
                     .help(录音.标题)
                 Text("\(回听时间(进度.位置, 总时长: 进度.位置)) / \(回听时间(进度.时长, 总时长: 进度.时长))")
@@ -858,13 +858,15 @@ struct 录音匣: View {
                 从列表打开(录音)
                 继续回听进度 = 进度
             } label: {
-                HStack(spacing: 6) {
-                    界面图标.播放.图像(12).accessibilityHidden(true)
+                HStack(spacing: 7) {
+                    Image(systemName: "play")
+                        .font(.system(size: 15, weight: .medium))
+                        .accessibilityHidden(true)
                     Text("回听")
                 }
-                .font(字体(13, .semibold))
+                .font(字体(12, .semibold))
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
+                .frame(minWidth: 74, minHeight: 35)
                 .foregroundStyle(工作台配色.强调前景)
                 .background(强调色, in: RoundedRectangle(cornerRadius: 8))
             }
@@ -872,9 +874,9 @@ struct 录音匣: View {
             .accessibilityLabel("回听")
             .accessibilityHint("从上次播放的位置继续")
         }
-        .padding(.horizontal, 宽表 ? 22 : 13)
-        .padding(.vertical, 宽表 ? 20 : 13)
-        .frame(minHeight: 宽表 ? 132 : 110)
+        .padding(.horizontal, 22)
+        .padding(.vertical, 20)
+        .frame(minHeight: 132)
         .background { 回听装饰波形 }
         .background(选中行色, in: RoundedRectangle(cornerRadius: 15))
     }
