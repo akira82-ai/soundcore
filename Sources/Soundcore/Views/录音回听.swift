@@ -508,9 +508,9 @@ struct 录音回听: View {
                     }
                 }
             } else {
-                状态栏 {
+                状态栏(显示容器: 类型 != .摘要 || !已有) {
                     if 已有 {
-                        录音标签栏(标签: 整理.标签(键), 选择器已打开: 编辑标签键 == 键,
+                        录音标签栏(标签: 整理.标签(键), 摘要样式: 类型 == .摘要, 选择器已打开: 编辑标签键 == 键,
                               打开标签: 打开标签, 编辑标签: { 编辑标签(键) }, 入口已消失: 标签入口已消失)
                     } else if !忙 && 错误 == nil {
                         if !有文字稿 {
@@ -1502,6 +1502,7 @@ struct 录音回听: View {
     }
 
     private func 状态栏<说明: View, 操作组: View>(
+        显示容器: Bool = true,
         @ViewBuilder _ 说明视图: () -> 说明, @ViewBuilder 操作: () -> 操作组
     ) -> some View {
         let 说明 = 说明视图().fixedSize(horizontal: false, vertical: true)
@@ -1525,11 +1526,11 @@ struct 录音回听: View {
         .font(.system(size: 12))
         .foregroundStyle(次要色)
         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-        .padding(.vertical, 4)
-        .padding(.leading, 9)
-        .padding(.trailing, 6)
-        .background(工作台配色.控件, in: 背景)
-        .overlay { 背景.strokeBorder(工作台配色.边线) }
+        .padding(.vertical, 显示容器 ? 4 : 0)
+        .padding(.leading, 显示容器 ? 9 : 0)
+        .padding(.trailing, 显示容器 ? 6 : 0)
+        .background(显示容器 ? 工作台配色.控件 : .clear, in: 背景)
+        .overlay { 背景.strokeBorder(显示容器 ? 工作台配色.边线 : .clear) }
     }
 
     private struct 状态栏按钮样式: ButtonStyle {
