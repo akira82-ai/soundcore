@@ -63,10 +63,10 @@ struct 录音豆管理弹窗: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text("管理录音豆").font(.system(size: 18, weight: .bold))
+                Text("管理录音豆").font(.system(size: 17, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                操作按钮("关闭", 宽度: 50, 高度: 38, 字号: 14, 焦点: $关闭已聚焦, 操作: 关闭)
+                操作按钮("关闭", 宽度: 48, 高度: 35, 焦点: $关闭已聚焦, 操作: 关闭)
             }
             .padding(.bottom, 12)
 
@@ -77,36 +77,37 @@ struct 录音豆管理弹窗: View {
                 .foregroundStyle(辅助色)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(height: 18)
+                .frame(height: 19)
                 .help(底部提示)
                 .accessibilityHidden(底部提示.isEmpty)
-                .padding(.top, 6)
+                .padding(.top, 9)
 
-            操作按钮("扫描新设备", 宽度: 92, 高度: 38, 字号: 14, 转圈: 设备.正在管理扫描) {
+            操作按钮("扫描新设备", 宽度: 84, 高度: 35, 转圈: 设备.正在管理扫描) {
                 确认移除 = nil
                 设备.管理扫描()
             }
             .disabled(设备.正在管理扫描 || 设备.正在切换设备 != nil)
             .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.top, 12)
+            .padding(.top, 9)
         }
-        .padding(23)
+        .padding(18)
         .foregroundStyle(正文色)
         .background {
-            RoundedRectangle(cornerRadius: 12, style: .circular)
+            RoundedRectangle(cornerRadius: 16, style: .circular)
                 .fill(工作台配色.主区)
                 .shadow(color: .black.opacity(0.25), radius: 12, y: 8)
         }
-        .overlay { RoundedRectangle(cornerRadius: 12, style: .circular).strokeBorder(边线).allowsHitTesting(false) }
+        .overlay { RoundedRectangle(cornerRadius: 16, style: .circular).strokeBorder(边线).allowsHitTesting(false) }
         .environment(\.colorScheme, .dark)
         .onAppear(perform: 聚焦关闭)
-        .onExitCommand {
+        .onKeyPress(.escape) {
             if 修改设备 != nil { 结束备注编辑() }
             else if 确认移除 != nil {
                 确认移除 = nil
                 聚焦关闭()
             }
             else { 关闭() }
+            return .handled
         }
         .accessibilityElement(children: .contain)
     }
@@ -148,6 +149,7 @@ struct 录音豆管理弹窗: View {
                     }
                     ForEach(设备.管理原有历史) { 历史行($0) }
                 }
+                .padding(3)
             }
         }
     }
@@ -274,9 +276,9 @@ struct 录音豆管理弹窗: View {
             }
             内容()
         }
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .frame(minHeight: 54)
+        .frame(minHeight: 56)
         .background(底色, in: RoundedRectangle(cornerRadius: 8, style: .circular))
         .background {
             Rectangle().fill(.clear).contentShape(Rectangle())
