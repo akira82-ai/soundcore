@@ -1913,17 +1913,18 @@ private struct 事项删除样式: ButtonStyle {
 }
 
 struct 确认取消监听: NSViewRepresentable {
+    var 启用 = true
     let 取消: () -> Void
 
     func makeNSView(context: Context) -> 监听视图 {
         let 视图 = 监听视图()
-        视图.取消 = 取消
+        视图.取消 = 启用 ? 取消 : nil
         视图.开始()
         return 视图
     }
 
     func updateNSView(_ nsView: 监听视图, context: Context) {
-        nsView.取消 = 取消
+        nsView.取消 = 启用 ? 取消 : nil
     }
 
     static func dismantleNSView(_ nsView: 监听视图, coordinator: ()) {
@@ -1936,14 +1937,14 @@ struct 确认取消监听: NSViewRepresentable {
 
         func 开始() {
             监听 = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] 事件 in
-                guard let self, let window else { return 事件 }
+                guard let self, let window, let 取消 else { return 事件 }
                 if 事件.type == .keyDown {
                     guard window.isKeyWindow, 事件.keyCode == 53 else { return 事件 }
-                    取消?()
+                    取消()
                     return nil
                 }
                 if 事件.window !== window || !bounds.contains(convert(事件.locationInWindow, from: nil)) {
-                    取消?()
+                    取消()
                 }
                 return 事件
             }

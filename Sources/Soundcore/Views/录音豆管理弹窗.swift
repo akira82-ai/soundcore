@@ -31,6 +31,7 @@ struct 录音豆管理弹窗: View {
     @State private var 确认移除: String?
     @FocusState private var 关闭已聚焦: Bool
     @FocusState private var 备注入口聚焦: String?
+    @FocusState private var 移除入口聚焦: String?
 
     private let 边线 = 工作台配色.边线
     private let 正文色 = 工作台配色.正文
@@ -105,7 +106,6 @@ struct 录音豆管理弹窗: View {
             if 修改设备 != nil { 结束备注编辑() }
             else if 确认移除 != nil {
                 确认移除 = nil
-                聚焦关闭()
             }
             else { 关闭() }
             return .handled
@@ -114,7 +114,9 @@ struct 录音豆管理弹窗: View {
     }
 
     private var 底部提示: String {
-        if let 确认移除, 确认移除 == 设备.当前设备标识 { return "移除后，这台录音豆会断开" }
+        if let 确认移除 {
+            return 确认移除 == 设备.当前设备标识 ? "移除后，这台录音豆会断开" : "再次点击确认移除连接记录"
+        }
         if !设备.管理提示.isEmpty { return 设备.管理提示 }
         if 设备.在等上次的设备 { return "正在回连上次的录音豆…" }
         if 设备.切换受限 { return "同步结束后可切换设备" }
@@ -204,7 +206,8 @@ struct 录音豆管理弹窗: View {
                         设备.切换设备(历史)
                     }
                 }
-                操作按钮("移除", 确认: 等待确认) {
+                操作按钮("移除", 确认: 等待确认, 移除设备: 历史.id,
+                     无障碍名称: 等待确认 ? "确认移除 \(识别码)\(当前 ? "，当前设备将断开" : "")" : "移除 \(识别码)") {
                     // 移除键只经按钮触发，按住回车不会把确认状态当成下一次操作。
                     if let 事件 = NSApp.currentEvent, 事件.type == .keyDown, 事件.isARepeat { return }
                     if 等待确认 {
@@ -213,13 +216,13 @@ struct 录音豆管理弹窗: View {
                         设备.移除设备(历史)
                     } else {
                         确认移除 = 历史.id
+                        移除入口聚焦 = 历史.id
                     }
                 }
                 .disabled(设备.正在切换设备 != nil || (当前 && 设备.切换受限))
-                .accessibilityLabel(等待确认 ? "确认移除 \(识别码)\(当前 ? "，当前设备将断开" : "")" : "移除 \(识别码)")
                 .help(等待确认 && 当前 ? "确认移除，当前设备将断开" : 等待确认 ? "确认移除" : "移除")
                 .background {
-                    if 等待确认 { 确认取消监听 { 确认移除 = nil } }
+                    确认取消监听(启用: 等待确认) { 确认移除 = nil }
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -294,15 +297,21 @@ struct 录音豆管理弹窗: View {
         .overlay { RoundedRectangle(cornerRadius: 8, style: .circular).strokeBorder(边线).allowsHitTesting(false) }
     }
 
+    @ViewBuilder
     private func 操作按钮(_ 标题: String, 宽度: CGFloat = 40, 高度: CGFloat = 28, 字号: CGFloat = 12,
                         转圈: Bool = false, 确认: Bool = false, 焦点: FocusState<Bool>.Binding? = nil,
+                        移除设备: String? = nil, 无障碍名称: String? = nil,
                         操作: @escaping () -> Void) -> some View {
-        Button(action: 操作) {
+        let 按钮 = Button(action: 操作) {
             Group {
                 if 转圈 {
                     录音豆转圈().accessibilityHidden(true)
-                } else if 确认 {
-                    Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold))
+                } else if 移除设备 != nil {
+                    ZStack {
+                        Text(标题).font(.system(size: 字号)).opacity(确认 ? 0 : 1)
+                        Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold))
+                            .opacity(确认 ? 1 : 0)
+                    }
                 } else {
                     Text(标题).font(.system(size: 字号))
                 }
@@ -311,8 +320,15 @@ struct 录音豆管理弹窗: View {
         }
         .buttonStyle(录音豆操作样式(确认: 确认))
         .弹窗键盘按钮(执行: 操作)
-        .modifier(设置焦点线(焦点: 焦点))
-        .accessibilityLabel(转圈 ? "正在\(标题)" : 标题)
+        .accessibilityLabel(无障碍名称 ?? (转圈 ? "正在\(标题)" : 标题))
+        if let 移除设备 {
+            按钮
+                .focused($移除入口聚焦, equals: 移除设备)
+                .弹窗焦点边线(移除入口聚焦 == 移除设备, 圆角: 7,
+                         边框: 确认 ? 设置配色.警示文字 : .clear)
+        } else {
+            按钮.modifier(设置焦点线(焦点: 焦点))
+        }
     }
 }
 
