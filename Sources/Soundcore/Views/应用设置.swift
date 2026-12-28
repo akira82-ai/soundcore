@@ -76,7 +76,7 @@ struct 应用设置: View {
             if !首个 { 设置配色.边框.frame(height: 1).padding(.bottom, 12) }
             Text(标题)
                 .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(设置配色.主按钮)
+                .foregroundStyle(设置配色.色(0xBFC9FF))
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 6)
             内容视图()
