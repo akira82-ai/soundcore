@@ -107,6 +107,7 @@ struct 录音回听: View {
     @State private var 已保存回听时间: Date?
     @State private var 详情标识 = UUID()
     @FocusState private var 转录入口聚焦: Bool
+    @State private var 显示转录完成 = false
     @State private var 当前段落帧: Int64?
     @State private var 待跳转: 文字稿跳转?
     @State private var 段落居顶 = false
@@ -223,7 +224,11 @@ struct 录音回听: View {
         }
         .onChange(of: 标签页) { 定位标签页() }
         .onChange(of: 标签定位) { 定位标签页() }
+        .onChange(of: 转录.文字稿列表[编号]?.有文字 == true) { _, 有文字 in
+            显示转录完成 = !只读 && 有文字 && 当前页签 == .文字稿
+        }
         .onChange(of: 当前页签) { 旧页, _ in
+            if 旧页 == .文字稿 { 显示转录完成 = false }
             if 旧页 == .摘要 { 自动保存摘要() }
             if 旧页 == .待办 { 保存事项正文() }
             所选变更.removeAll()
@@ -1532,7 +1537,9 @@ struct 录音回听: View {
                 Text(有旧稿 ? "重转未完成，当前文字稿仍可用 · \(原因)" : "转录未完成 · \(原因)")
                     .foregroundStyle(状态错误色)
             case nil:
-                if !转录.已配置密钥 {
+                if 显示转录完成, 有旧稿 {
+                    Text("转录完成")
+                } else if !转录.已配置密钥 {
                     Text("尚未配置转录")
                 } else if 有旧稿 {
                     Text("已有文字稿，可重新转录")
