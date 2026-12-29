@@ -927,7 +927,23 @@ struct 录音回听: View {
                         .padding(.vertical, 34)
                 }
             } else {
-                转录状态栏(稿: 稿, 工作: 工作)
+                if 稿 == nil, 工作 == nil, 转录.状态列表[编号] == nil {
+                    VStack(spacing: 10) {
+                        Text("这条录音尚未转录")
+                            .font(.system(size: 14))
+                        转录按钮("AI 转录", 高度: 34)
+                        if !转录.已配置密钥 {
+                            Text("尚未配置转录")
+                                .font(.system(size: 12))
+                        }
+                    }
+                    .foregroundStyle(工作台配色.次要文字)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
+                    .padding(.bottom, 24)
+                } else {
+                    转录状态栏(稿: 稿, 工作: 工作)
+                }
                 if let 错误 = 转录.分组错误[编号] {
                     异常提示("生成段落导航失败 · \(错误)")
                 }
@@ -1557,6 +1573,7 @@ struct 录音回听: View {
 
     private struct 状态栏按钮样式: ButtonStyle {
         var 主操作 = false
+        var 高度: CGFloat = 28
         @Environment(\.isEnabled) private var 可用
 
         func makeBody(configuration: Configuration) -> some View {
@@ -1565,20 +1582,20 @@ struct 录音回听: View {
                 .font(.system(size: 13))
                 .foregroundStyle(主操作 ? 工作台配色.强调前景 : 工作台配色.正文)
                 .padding(.horizontal, 8)
-                .frame(minHeight: 28)
+                .frame(minHeight: 高度)
                 .background((主操作 ? 工作台配色.强调 : 工作台配色.导航).opacity(configuration.isPressed ? 0.6 : 1), in: 边框)
                 .overlay { 边框.strokeBorder(工作台配色.边线) }
                 .opacity(可用 ? 1 : 0.5)
         }
     }
 
-    private func 转录按钮(_ 标题: String) -> some View {
+    private func 转录按钮(_ 标题: String, 高度: CGFloat = 28) -> some View {
         let 执行 = {
             guard 自动保存正文() else { return }
             转录操作()
         }
         return Button(标题, action: 执行)
-            .buttonStyle(状态栏按钮样式(主操作: 标题 != "重新转录"))
+            .buttonStyle(状态栏按钮样式(主操作: 标题 != "重新转录", 高度: 高度))
             .help(转录.已配置密钥 ? 标题 : "打开 DeepSeek 转录设置")
             .弹窗键盘按钮(执行: 执行)
             .focused($转录入口聚焦)
