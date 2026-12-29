@@ -481,6 +481,8 @@ struct 录音回听: View {
         let 错误 = 整理.错误[键]
         let 有文字稿 = 稿?.有文字 == true
         let 首次生成空态 = !只读 && !已有 && 有文字稿 && !忙 && 错误 == nil && 草稿 == nil
+        let 普通零条结果 = 类型 == .待办 && 结果?.待办列表?.isEmpty == true
+            && 有文字稿 && !忙 && 错误 == nil && 草稿 == nil && !过期
 
         func 生成整理() {
             guard 类型 == .摘要 ? 自动保存摘要() : 保存事项正文() else { return }
@@ -492,7 +494,7 @@ struct 录音回听: View {
             if 只读 {
                 if !已有 {
                     if 类型 == .待办 {
-                        关键事项只读空态(当前页签.空状态)
+                        关键事项空态(当前页签.空状态, 顶部间距: 49)
                     } else {
                         Text(当前页签.空状态).font(.system(size: 12)).foregroundStyle(次要色)
                     }
@@ -534,7 +536,7 @@ struct 录音回听: View {
                 .padding(.top, 40)
                 .padding(.bottom, 24)
             } else {
-                状态栏(显示容器: 类型 != .摘要 || !已有) {
+                状态栏(显示容器: (类型 != .摘要 || !已有) && !普通零条结果) {
                     if 已有 {
                         录音标签栏(标签: 整理.标签(键), 选择器已打开: 编辑标签键 == 键,
                               打开标签: 打开标签, 编辑标签: { 编辑标签(键) }, 入口已消失: 标签入口已消失)
@@ -589,8 +591,8 @@ struct 录音回听: View {
                     }
                 }
                 if 待办.isEmpty {
-                    if 只读 {
-                        关键事项只读空态("未发现关键事项")
+                    if 只读 || 普通零条结果 {
+                        关键事项空态("未发现关键事项", 顶部间距: 只读 ? 49 : 39)
                     } else {
                         Text("未发现关键事项").foregroundStyle(次要色)
                     }
@@ -643,12 +645,12 @@ struct 录音回听: View {
         }
     }
 
-    private func 关键事项只读空态(_ 说明: String) -> some View {
+    private func 关键事项空态(_ 说明: String, 顶部间距: CGFloat) -> some View {
         Text(说明)
             .font(.custom("PingFang SC", fixedSize: 14))
             .foregroundStyle(工作台配色.次要文字)
             .frame(maxWidth: .infinity)
-            .padding(.top, 49)
+            .padding(.top, 顶部间距)
             .padding(.bottom, 34)
     }
 
@@ -927,7 +929,20 @@ struct 录音回听: View {
                         .padding(.vertical, 34)
                 }
             } else {
-                if 稿 == nil, 工作 == nil, 转录.状态列表[编号] == nil {
+                if 稿?.有文字 != true, 转录.状态列表[编号] == .转录中 {
+                    VStack(spacing: 10) {
+                        Text("正在转录录音…")
+                            .font(.system(size: 14))
+                        转录按钮("转录中…", 高度: 34)
+                            .disabled(true)
+                        转录进度(工作?.进度 ?? 0)
+                            .font(.system(size: 12))
+                    }
+                    .foregroundStyle(工作台配色.次要文字)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
+                    .padding(.bottom, 24)
+                } else if 稿 == nil, 工作 == nil, 转录.状态列表[编号] == nil {
                     VStack(spacing: 10) {
                         Text("这条录音尚未转录")
                             .font(.system(size: 14))
@@ -1490,11 +1505,9 @@ struct 录音回听: View {
         return 状态栏 {
             switch 状态 {
             case .转录中:
-                let 进度 = 工作?.进度 ?? 0
-                let 百分比 = 进度.formatted(.percent.precision(.fractionLength(0)))
                 HStack(spacing: 6) {
-                    Text("\(有旧稿 ? "正在重新转录" : "正在转录") · \(百分比)")
-                    处理进度(进度)
+                    Text("正在重新转录 ·")
+                    转录进度(工作?.进度 ?? 0)
                 }
             case let .失败(原因):
                 Text(有旧稿 ? "重转未完成，当前文字稿仍可用 · \(原因)" : "转录未完成 · \(原因)")
@@ -1530,6 +1543,14 @@ struct 录音回听: View {
 
     private var 状态错误色: Color { 工作台配色.错误 }
     private var 文字稿强调色: Color { Color(red: 191 / 255, green: 201 / 255, blue: 1) }
+
+    private func 转录进度(_ 进度: Double) -> some View {
+        HStack(spacing: 6) {
+            Text(进度.formatted(.percent.precision(.fractionLength(0))))
+                .monospacedDigit()
+            处理进度(进度)
+        }
+    }
 
     private func 处理进度(_ 进度: Double? = nil) -> some View {
         ProgressView(value: 进度)
