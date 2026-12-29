@@ -480,7 +480,7 @@ struct 录音回听: View {
         let 内容名 = 类型.显示名称
         let 错误 = 整理.错误[键]
         let 有文字稿 = 稿?.有文字 == true
-        let 摘要空态 = 类型 == .摘要 && !只读 && !已有 && 有文字稿 && !忙 && 错误 == nil && 草稿 == nil
+        let 首次生成空态 = !只读 && !已有 && 有文字稿 && !忙 && 错误 == nil && 草稿 == nil
 
         func 生成整理() {
             guard 类型 == .摘要 ? 自动保存摘要() : 保存事项正文() else { return }
@@ -515,17 +515,17 @@ struct 录音回听: View {
                         .padding(.bottom, 5)
                     }
                 }
-            } else if 摘要空态 {
+            } else if 首次生成空态 {
                 if 来自待处理 && (后续整理页 != nil || 处理下一条 != nil) {
                     状态栏(显示容器: false) { EmptyView() } 操作: { EmptyView() }
                 }
                 VStack(spacing: 10) {
-                    Text("尚未生成摘要")
+                    Text("尚未生成\(内容名)")
                         .font(.system(size: 14))
                         .foregroundStyle(工作台配色.次要文字)
                     Button(首次, action: 生成整理)
-                        .buttonStyle(状态栏按钮样式(主操作: true))
-                    if !展开手写摘要 {
+                        .buttonStyle(状态栏按钮样式(主操作: true, 高度: 类型 == .待办 ? 34 : 28))
+                    if 类型 == .摘要, !展开手写摘要 {
                         Button("手写摘要") { 展开手写摘要 = true }
                             .buttonStyle(状态栏按钮样式())
                     }
@@ -580,7 +580,7 @@ struct 录音回听: View {
                     整理预览(键, 草稿: 草稿)
                 }
             }
-            if 类型 == .摘要, !摘要空态 || 展开手写摘要 { 摘要正文 }
+            if 类型 == .摘要, !首次生成空态 || 展开手写摘要 { 摘要正文 }
             if 类型 == .待办, let 待办 = 结果?.待办列表 {
                 if let 删除事项错误 { 异常提示(删除事项错误) }
                 if let 事项保存错误 {
