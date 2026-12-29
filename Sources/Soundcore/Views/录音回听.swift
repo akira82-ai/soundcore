@@ -131,6 +131,7 @@ struct 录音回听: View {
     @State private var 编辑错误: String?
     @FocusState private var 聚焦段落: Int?
     @State private var 摘要草稿: String?
+    @State private var 展开手写摘要 = false
     @State private var 摘要来源稿: 转录控制器.文字稿?
     @State private var 摘要保存错误: String?
 
@@ -479,6 +480,13 @@ struct 录音回听: View {
         let 内容名 = 类型.显示名称
         let 错误 = 整理.错误[键]
         let 有文字稿 = 稿?.有文字 == true
+        let 摘要空态 = 类型 == .摘要 && !只读 && !已有 && 有文字稿 && !忙 && 错误 == nil && 草稿 == nil
+
+        func 生成整理() {
+            guard 类型 == .摘要 ? 自动保存摘要() : 保存事项正文() else { return }
+            所选变更.removeAll()
+            Task { await 整理.生成(键, 转录: 转录) }
+        }
 
         return VStack(alignment: .leading, spacing: 10) {
             if 只读 {
@@ -507,6 +515,24 @@ struct 录音回听: View {
                         .padding(.bottom, 5)
                     }
                 }
+            } else if 摘要空态 {
+                if 来自待处理 && (后续整理页 != nil || 处理下一条 != nil) {
+                    状态栏(显示容器: false) { EmptyView() } 操作: { EmptyView() }
+                }
+                VStack(spacing: 10) {
+                    Text("尚未生成摘要")
+                        .font(.system(size: 14))
+                        .foregroundStyle(工作台配色.次要文字)
+                    Button(首次, action: 生成整理)
+                        .buttonStyle(状态栏按钮样式(主操作: true))
+                    if !展开手写摘要 {
+                        Button("手写摘要") { 展开手写摘要 = true }
+                            .buttonStyle(状态栏按钮样式())
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 40)
+                .padding(.bottom, 24)
             } else {
                 状态栏(显示容器: 类型 != .摘要 || !已有) {
                     if 已有 {
@@ -545,11 +571,7 @@ struct 录音回听: View {
                             整理确认操作(键, 草稿: 草稿, 稿: 稿)
                         } else {
                             Button(错误 == nil ? (已有 ? "重新生成" : 首次)
-                                   : "重试生成") {
-                                guard 类型 == .摘要 ? 自动保存摘要() : 保存事项正文() else { return }
-                                所选变更.removeAll()
-                                Task { await 整理.生成(键, 转录: 转录) }
-                            }
+                                   : "重试生成", action: 生成整理)
                         }
                     }
                 }
@@ -558,7 +580,7 @@ struct 录音回听: View {
                     整理预览(键, 草稿: 草稿)
                 }
             }
-            if 类型 == .摘要 { 摘要正文 }
+            if 类型 == .摘要, !摘要空态 || 展开手写摘要 { 摘要正文 }
             if 类型 == .待办, let 待办 = 结果?.待办列表 {
                 if let 删除事项错误 { 异常提示(删除事项错误) }
                 if let 事项保存错误 {
