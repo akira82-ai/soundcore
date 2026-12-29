@@ -992,7 +992,7 @@ struct 录音匣: View {
             表格行(列宽) {
                 HStack(spacing: 10) {
                     界面图标.波形.图像(16)
-                        .foregroundStyle(强调色)
+                        .foregroundStyle(状态 == .已删除 ? 工作台配色.辅助操作 : 强调色)
                         .frame(width: 30, height: 30)
                         .background(工作台配色.导航, in: RoundedRectangle(cornerRadius: 8))
                     VStack(alignment: .leading, spacing: 2) {
