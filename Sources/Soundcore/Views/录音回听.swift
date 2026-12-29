@@ -306,7 +306,7 @@ struct 录音回听: View {
     @ViewBuilder
     private var 整理流转栏: some View {
         if let 处理下一条 {
-            整理流转按钮("处理下一条") {
+            整理流转按钮("处理下一条", 显示箭头: false) {
                 guard 保存当前内容() else { return }
                 处理下一条()
             }
@@ -319,11 +319,13 @@ struct 录音回听: View {
         }
     }
 
-    private func 整理流转按钮(_ 标题: String, 执行: @escaping () -> Void) -> some View {
+    private func 整理流转按钮(_ 标题: String, 显示箭头: Bool = true, 执行: @escaping () -> Void) -> some View {
         Button(action: 执行) {
             HStack(spacing: 4) {
                 Text(标题)
-                Image(systemName: "arrow.right").accessibilityHidden(true)
+                if 显示箭头 {
+                    Image(systemName: "arrow.right").accessibilityHidden(true)
+                }
             }
         }
         .buttonStyle(状态栏按钮样式(主操作: true))
