@@ -148,6 +148,7 @@ struct 录音标题栏: View {
         let 状态色 = switch 录音状态 {
         case "已整理": Color(red: 164 / 255, green: 224 / 255, blue: 172 / 255)
         case "待整理": Color(red: 243 / 255, green: 211 / 255, blue: 129 / 255)
+        case "转录失败": 工作台配色.错误
         default: 工作台配色.次要文字
         }
         return (Text(录制信息) + Text("  • \(录音状态)").foregroundStyle(状态色))

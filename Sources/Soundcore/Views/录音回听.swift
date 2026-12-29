@@ -148,10 +148,15 @@ struct 录音回听: View {
     }
 
     var body: some View {
+        let 标题状态 = if !只读, 转录.文字稿列表[编号]?.有文字 != true, case .失败 = 转录.状态列表[编号] {
+            "转录失败"
+        } else {
+            录音状态
+        }
         VStack(alignment: .leading, spacing: 只读 ? 0 : 12) {
             录音标题栏(标题: 标题, 编号: 编号, 稿: 转录.文字稿列表[编号], 整理: 整理,
                      内容宽度: 内容宽度, 只读标题字号: min(42, max(28, 窗口宽度 * 0.038)),
-                     录制信息: 录制信息, 录音状态: 录音状态, 保存: 只读 ? nil : 保存标题)
+                     录制信息: 录制信息, 录音状态: 标题状态, 保存: 只读 ? nil : 保存标题)
                 .padding(.horizontal, 边距)
                 .padding(.top, 只读 ? 0 : 22)
 
@@ -937,6 +942,20 @@ struct 录音回听: View {
                             .disabled(true)
                         转录进度(工作?.进度 ?? 0)
                             .font(.system(size: 12))
+                    }
+                    .foregroundStyle(工作台配色.次要文字)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
+                    .padding(.bottom, 24)
+                } else if 稿?.有文字 != true, case let .失败(原因) = 转录.状态列表[编号] {
+                    VStack(spacing: 10) {
+                        Text("上次转录失败")
+                            .font(.system(size: 14))
+                        转录按钮("AI 转录", 高度: 34)
+                        Text(原因)
+                            .font(.system(size: 12))
+                            .foregroundStyle(状态错误色)
+                            .multilineTextAlignment(.center)
                     }
                     .foregroundStyle(工作台配色.次要文字)
                     .frame(maxWidth: .infinity)
