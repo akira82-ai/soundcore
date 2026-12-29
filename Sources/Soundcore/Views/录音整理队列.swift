@@ -19,7 +19,7 @@ struct 录音整理队列: View {
         VStack(alignment: .leading, spacing: 5) {
             Text("待处理 · \(条目列表.count)")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(工作台配色.强调)
+                .foregroundStyle(工作台配色.辅助操作)
                 .accessibilityAddTraits(.isHeader)
             if 条目列表.isEmpty {
                 Text("待处理录音已清空")
@@ -40,11 +40,12 @@ struct 录音整理队列: View {
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                     Text(条目.说明)
                                         .font(.system(size: 11))
-                                        .foregroundStyle(工作台配色.强调)
+                                        .foregroundStyle(工作台配色.辅助操作)
                                         .lineLimit(2)
                                         .frame(maxWidth: 紧凑 ? nil : 95, alignment: .trailing)
+                                        .fixedSize(horizontal: true, vertical: false)
                                 }
-                                .foregroundStyle(已选 ? 工作台配色.正文 : 工作台配色.次要文字)
+                                .foregroundStyle(已选 || 悬停 == 条目.id ? 工作台配色.正文 : 工作台配色.次级正文)
                                 .padding(.horizontal, 6)
                                 .frame(height: 30)
                                 .background(已选 || 悬停 == 条目.id ? 工作台配色.选中 : .clear,
@@ -67,7 +68,7 @@ struct 录音整理队列: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 12))
+        .background(工作台配色.导航, in: RoundedRectangle(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(工作台配色.边线)
