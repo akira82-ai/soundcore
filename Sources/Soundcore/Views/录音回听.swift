@@ -566,18 +566,27 @@ struct 录音回听: View {
                 } 操作: {
                     if 忙 {
                         Text(已有 ? "正在重新生成…" : "正在\(首次)…")
-                        处理进度()
+                        if 类型 == .摘要 {
+                            ProgressView()
+                                .controlSize(.small)
+                                .frame(width: 16, height: 16)
+                                .accessibilityLabel("处理进度")
+                        } else {
+                            处理进度()
+                        }
                     } else if 有文字稿 {
                         if let 错误 {
-                            if 类型 == .摘要, 草稿 != nil {
-                                状态说明("确认摘要失败，当前摘要和新版候选均已保留。\(错误)", 出错: true)
-                            } else if 类型 == .待办, 草稿 != nil {
-                                状态说明("确认保存失败，当前关键事项和候选均已保留，可再次确认。\(错误)", 出错: true)
-                            } else {
-                                状态说明(已有 ? "更新失败，当前\(内容名)仍可用。\(错误)" : 错误, 出错: true)
+                            if 类型 == .待办 {
+                                if 草稿 != nil {
+                                    状态说明("确认保存失败，当前关键事项和候选均已保留，可再次确认。\(错误)", 出错: true)
+                                } else {
+                                    状态说明(已有 ? "更新失败，当前\(内容名)仍可用。\(错误)" : 错误, 出错: true)
+                                }
                             }
                         } else if 草稿 != nil {
-                            状态说明("确认后才会应用新版，当前内容仍可查看。")
+                            if 类型 == .待办 {
+                                状态说明("确认后才会应用新版，当前内容仍可查看。")
+                            }
                         } else if 过期 {
                             状态说明("此\(内容名)基于旧版文字稿")
                         }
@@ -594,11 +603,24 @@ struct 录音回听: View {
                     }
                 }
                 .zIndex(1)
+                if 类型 == .摘要, !忙 {
+                    if let 错误 {
+                        Text(草稿 != nil ? "确认摘要失败，当前摘要和新版候选均已保留。\(错误)"
+                             : 已有 ? "更新失败，当前摘要仍可用。\(错误)" : 错误)
+                            .font(.system(size: 12))
+                            .foregroundStyle(状态错误色)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else if 草稿 != nil {
+                        Text("确认后才会应用新版，当前内容仍可查看。")
+                            .font(.system(size: 12))
+                            .foregroundStyle(次要色)
+                    }
+                }
                 if !忙, 有文字稿, let 草稿 {
                     整理预览(键, 草稿: 草稿)
                 }
             }
-            if 类型 == .摘要, !首次生成空态 || 展开手写摘要 { 摘要正文 }
+            if 类型 == .摘要, 已有 || 展开手写摘要 || (!首次生成空态 && !忙 && 错误 == nil) { 摘要正文 }
             if 类型 == .待办, let 待办 = 结果?.待办列表 {
                 if let 删除事项错误 { 异常提示(删除事项错误) }
                 if let 事项保存错误 {
@@ -1933,7 +1955,7 @@ private struct 关键事项输入框: NSViewRepresentable {
         输入框.lineBreakMode = .byWordWrapping
         输入框.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         输入框.delegate = context.coordinator
-        context.coordinator.监听外部点击(输入框)
+        context.coordinator.监听编辑结束(输入框)
         DispatchQueue.main.async { [weak 输入框] in
             guard let 输入框, 输入框.window?.makeFirstResponder(输入框) == true,
                   let 编辑器 = 输入框.currentEditor() as? NSTextView else { return }
@@ -1981,19 +2003,37 @@ private struct 关键事项输入框: NSViewRepresentable {
             DispatchQueue.main.async { 结束编辑() }
         }
 
-        func control(_ 控件: NSControl, textView: NSTextView, doCommandBy 指令: Selector) -> Bool {
-            guard 指令 == #selector(NSResponder.insertNewline(_:)), !textView.hasMarkedText() else { return false }
-            视图.正文 = textView.string
-            控件.window?.makeFirstResponder(nil)
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard commandSelector == #selector(NSResponder.insertNewline(_:)),
+                  !textView.hasMarkedText() else { return false }
+            回车保存(textView)
             return true
         }
 
-        func 监听外部点击(_ 输入框: NSTextField) {
-            监听 = NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { [weak 输入框] 事件 in
+        private func 回车保存(_ 编辑器: NSTextView) {
+            视图.正文 = 编辑器.string
+            let 结束编辑 = 视图.结束编辑
+            DispatchQueue.main.async { 结束编辑() }
+        }
+
+        func 监听编辑结束(_ 输入框: NSTextField) {
+            监听 = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp, .keyDown]) { [weak self, weak 输入框] 事件 in
+                if 事件.type == .keyDown {
+                    let 已处理 = MainActor.assumeIsolated {
+                        guard [36, 76].contains(事件.keyCode), let self,
+                              let 窗口 = 输入框?.window, 事件.windowNumber == 窗口.windowNumber,
+                              let 编辑器 = 输入框?.currentEditor() as? NSTextView,
+                              窗口.firstResponder === 编辑器, !编辑器.hasMarkedText() else { return false }
+                        self.回车保存(编辑器)
+                        return true
+                    }
+                    return 已处理 ? nil : 事件
+                }
                 MainActor.assumeIsolated {
                     guard let 输入框, let 窗口 = 输入框.window, 事件.windowNumber == 窗口.windowNumber,
-                          let 编辑器 = 输入框.currentEditor(), 窗口.firstResponder === 编辑器,
-                          !输入框.bounds.contains(输入框.convert(事件.locationInWindow, from: nil)) else { return }
+                          let 编辑器 = 输入框.currentEditor() as? NSTextView,
+                          窗口.firstResponder === 编辑器 else { return }
+                    guard !输入框.bounds.contains(输入框.convert(事件.locationInWindow, from: nil)) else { return }
                     DispatchQueue.main.async { [weak 输入框, weak 编辑器] in
                         guard let 输入框, let 编辑器, 输入框.window?.firstResponder === 编辑器 else { return }
                         输入框.window?.makeFirstResponder(nil)
