@@ -1417,6 +1417,15 @@ struct 录音回听: View {
                     .overlay(alignment: .topLeading) {
                         if 高亮正文 { 段落正文(段.文字, 帧: 段.开始帧).allowsHitTesting(false).accessibilityHidden(true) }
                     }
+                    .overlay {
+                        if 聚焦段落 == 索引 {
+                            RoundedRectangle(cornerRadius: 4)
+                                .inset(by: -3)
+                                .strokeBorder(工作台配色.强调, lineWidth: 2)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                        }
+                    }
                     if 编辑索引 == 索引, let 编辑错误 {
                         Text("自动保存失败 · \(编辑错误)")
                             .font(.caption)
