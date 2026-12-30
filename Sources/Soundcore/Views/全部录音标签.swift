@@ -28,10 +28,17 @@ struct 全部录音标签: View {
                 Text("全部标签").font(.system(size: 16, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("关闭", action: 关闭)
-                    .buttonStyle(备份面板按钮样式(水平内距: 12))
-                    .弹窗键盘按钮(执行: 关闭)
-                    .modifier(设置焦点线())
+                Button(action: 关闭) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12))
+                        .foregroundStyle(工作台配色.次级正文)
+                        .frame(width: 33, height: 33)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .弹窗键盘按钮(执行: 关闭)
+                .modifier(设置焦点线())
+                .accessibilityLabel("关闭")
             }
             .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16))
             TextField("搜索标签", text: $搜索, prompt: Text("搜索标签").foregroundStyle(次要色))
