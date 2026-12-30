@@ -53,7 +53,12 @@ struct 录音匣: View {
     let 备份: 备份控制器
     private enum 弹窗: Hashable {
         case 标签选择(整理控制器.键), 全部标签, 设备(录音豆状态卡.入口), 设置, 恢复
-        case 搜索, 确认回收(UInt32)
+        case 搜索, 确认回收(UInt32), 摘要图(String)
+
+        var 需要背景虚化: Bool {
+            if case .摘要图 = self { return false }
+            return true
+        }
     }
 
     private struct 转录设置入口 {
@@ -62,6 +67,7 @@ struct 录音匣: View {
     }
 
     @State private var 当前弹窗: 弹窗?
+    @State private var 恢复摘要图入口: (() -> Void)?
     @State private var 转录设置来源: 转录设置入口?
     @State private var 从转录打开编号: UInt32?
     private var 编辑标签键: 整理控制器.键? {
@@ -211,7 +217,7 @@ struct 录音匣: View {
             }
             .foregroundStyle(正文色)
             .background(工作台配色.主区)
-            .blur(radius: 当前弹窗 == nil ? 0 : 3)
+            .blur(radius: 当前弹窗?.需要背景虚化 == true ? 3 : 0)
             .disabled(工作台锁定)
             .allowsHitTesting(!工作台锁定)
             .accessibilityHidden(工作台锁定)
@@ -293,6 +299,8 @@ struct 录音匣: View {
             if let 录音 = 控制器.所有录音.first(where: { $0.编号 == 编号 }) {
                 回收确认(录音)
             }
+        case .摘要图(let 图块):
+            摘要图预览(图块: 图块, 可用尺寸: CGSize(width: 宽度, height: 高度), 关闭: { 当前弹窗 = nil })
         }
     }
 
@@ -307,7 +315,9 @@ struct 录音匣: View {
 
     private func 恢复弹窗入口焦点(_ 原弹窗: 弹窗) {
         let 转录入口 = 转录设置来源
+        let 摘要图入口 = 恢复摘要图入口
         转录设置来源 = nil
+        恢复摘要图入口 = nil
         DispatchQueue.main.async {
             guard 当前弹窗 == nil, !备份.恢复锁定 else { return }
             switch 原弹窗 {
@@ -331,6 +341,8 @@ struct 录音匣: View {
                 搜索入口聚焦 = true
             case .确认回收:
                 if 详情编号 != nil { 焦点 = .移入回收站 }
+            case .摘要图:
+                摘要图入口?()
             }
         }
     }
@@ -1378,7 +1390,12 @@ struct 录音匣: View {
                 命中帧: 定位?.命中.帧, 命中页: 定位?.命中.页面, 命中事项: 定位?.命中.事项,
                 搜索定位序号: 定位?.序号,
                 备份: 备份, 库版本: 备份.库版本, 位置记录: 回听记录, 录音匣控制: 控制器,
-                继续回听: 继续回听进度, 显示回听错误: { 错误 = $0 }
+                继续回听: 继续回听进度, 显示回听错误: { 错误 = $0 },
+                打开摘要图: { 图块, 恢复焦点 in
+                    guard 当前弹窗 == nil, !备份.恢复锁定 else { return }
+                    恢复摘要图入口 = 恢复焦点
+                    当前弹窗 = .摘要图(图块)
+                }
             )
             .id([Int(条目.编号), 备份.库版本, 条目.删除 == nil ? 0 : 1])
         }

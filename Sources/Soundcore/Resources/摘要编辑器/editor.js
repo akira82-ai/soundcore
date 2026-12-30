@@ -87,6 +87,9 @@ function addFigurePreview(figure, markdown, label) {
     figure.addEventListener('click', event => {
         const selection = window.getSelection();
         if (event.target !== zoom && selection && !selection.isCollapsed && figure.contains(selection.anchorNode)) return;
+        window.focusSummaryFigureTrigger = () => {
+            if (zoom.isConnected) zoom.focus({ preventScroll: true });
+        };
         send('preview', markdown);
     });
 }

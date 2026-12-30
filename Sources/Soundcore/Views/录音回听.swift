@@ -103,6 +103,7 @@ struct 录音回听: View {
     let 录音匣控制: 录音匣控制器
     let 继续回听: 本机录音库.回听进度?
     let 显示回听错误: (String) -> Void
+    let 打开摘要图: (String, @escaping () -> Void) -> Void
     @State private var 实播音频: 本机录音库.回听进度.音频标识?
     @State private var 已保存回听时间: Date?
     @State private var 详情标识 = UUID()
@@ -439,7 +440,7 @@ struct 录音回听: View {
     private var 摘要正文: some View {
         VStack(alignment: .leading, spacing: 6) {
             if 只读 {
-                if let 摘要 = 整理.结果列表[编号]?.摘要 { 摘要编辑器(正文: 摘要) }
+                if let 摘要 = 整理.结果列表[编号]?.摘要 { 摘要编辑器(正文: 摘要, 打开预览: 打开摘要图) }
             } else {
                 摘要编辑器(
                     正文: 摘要草稿 ?? 整理.结果列表[编号]?.摘要 ?? "",
@@ -447,7 +448,8 @@ struct 录音回听: View {
                         if 摘要草稿 == nil { 摘要来源稿 = 转录.文字稿列表[编号] }
                         摘要草稿 = 文字
                     },
-                    失焦: { 自动保存摘要() }
+                    失焦: { 自动保存摘要() },
+                    打开预览: 打开摘要图
                 )
                 if let 摘要保存错误 {
                     异常提示("摘要自动保存失败 · \(摘要保存错误)") {
@@ -740,7 +742,7 @@ struct 录音回听: View {
         return VStack(alignment: .leading, spacing: 6) {
             if 键.类型 == .摘要, let 摘要 = 草稿.内容.摘要 {
                 Text("新版摘要").font(.headline)
-                摘要编辑器(正文: 摘要)
+                摘要编辑器(正文: 摘要, 打开预览: 打开摘要图)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("关键事项变更").font(.headline)

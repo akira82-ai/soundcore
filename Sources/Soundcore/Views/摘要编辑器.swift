@@ -5,9 +5,9 @@ struct 摘要编辑器: View {
     let 正文: String
     var 编辑: ((String) -> Void)?
     var 失焦: (() -> Void)?
+    let 打开预览: (String, @escaping () -> Void) -> Void
     @State private var 高度: CGFloat = 28
     @State private var 错误: String?
-    @State private var 预览: 摘要图预览请求?
 
     var body: some View {
         Group {
@@ -15,27 +15,19 @@ struct 摘要编辑器: View {
                 异常提示("摘要编辑器加载失败 · \(错误)")
                 Text(正文).textSelection(.enabled)
             } else {
-                文稿网页(正文: 正文, 编辑: 编辑, 失焦: 失焦, 打开预览: { 图块, 窗口尺寸 in
-                    预览 = 摘要图预览请求(图块: 图块, 窗口尺寸: 窗口尺寸)
-                }, 高度: $高度, 错误: $错误)
+                文稿网页(正文: 正文, 编辑: 编辑, 失焦: 失焦, 打开预览: 打开预览,
+                     高度: $高度, 错误: $错误)
                 .frame(height: 高度)
             }
-        }
-        .sheet(item: $预览) { 请求 in
-            摘要图预览(请求: 请求)
         }
     }
 }
 
-private struct 摘要图预览请求: Identifiable {
-    let id = UUID()
+struct 摘要图预览: View {
     let 图块: String
-    let 窗口尺寸: CGSize
-}
-
-private struct 摘要图预览: View {
-    let 请求: 摘要图预览请求
-    @Environment(\.dismiss) private var 关闭
+    let 可用尺寸: CGSize
+    let 关闭: () -> Void
+    @FocusState private var 关闭聚焦: Bool
     @State private var 实际大小 = false
     @State private var 错误: String?
 
@@ -54,6 +46,7 @@ private struct 摘要图预览: View {
                 .disabled(错误 != nil)
                 Button("关闭") { 关闭() }
                     .keyboardShortcut(.cancelAction)
+                    .focused($关闭聚焦)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
@@ -63,12 +56,20 @@ private struct 摘要图预览: View {
                     .padding(12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                文稿网页(正文: 请求.图块, 实际大小: 实际大小, 关闭预览: { 关闭() },
+                文稿网页(正文: 图块, 实际大小: 实际大小, 关闭预览: 关闭,
                      高度: .constant(0), 错误: $错误)
             }
         }
-        .frame(width: min(1128, 请求.窗口尺寸.width - 32),
-               height: min(480, 请求.窗口尺寸.height - 38))
+        .frame(width: min(1128, 可用尺寸.width - 32), height: min(480, 可用尺寸.height))
+        .background(Color(red: 28 / 255, green: 28 / 255, blue: 28 / 255))
+        .clipShape(.rect(cornerRadius: 8))
+        .shadow(color: Color(red: 8 / 255, green: 10 / 255, blue: 21 / 255).opacity(0.37), radius: 35, y: 18)
+        .onExitCommand(perform: 关闭)
+        .task {
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            关闭聚焦 = true
+        }
     }
 }
 
@@ -76,7 +77,7 @@ private struct 文稿网页: NSViewRepresentable {
     let 正文: String
     var 编辑: ((String) -> Void)?
     var 失焦: (() -> Void)?
-    var 打开预览: ((String, CGSize) -> Void)?
+    var 打开预览: ((String, @escaping () -> Void) -> Void)?
     var 实际大小: Bool?
     var 关闭预览: (() -> Void)?
     @Binding var 高度: CGFloat
@@ -195,8 +196,12 @@ private struct 文稿网页: NSViewRepresentable {
                 界面.失焦?()
             case "preview":
                 guard let 打开 = 界面.打开预览, let 图块 = 数据["value"] as? String,
-                      let 窗口尺寸 = 消息.webView?.window?.contentView?.bounds.size else { return }
-                打开(图块, 窗口尺寸)
+                      let 网页 = 消息.webView else { return }
+                打开(图块) { [weak 网页] in
+                    guard let 网页, let 窗口 = 网页.window else { return }
+                    窗口.makeFirstResponder(网页)
+                    网页.evaluateJavaScript("window.focusSummaryFigureTrigger?.()")
+                }
             case "closePreview":
                 界面.关闭预览?()
             default:
