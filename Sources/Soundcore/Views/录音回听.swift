@@ -112,6 +112,7 @@ struct 录音回听: View {
     @State private var 待跳转: 文字稿跳转?
     @State private var 段落居顶 = false
     @State private var 原文查询 = ""
+    @FocusState private var 原文搜索聚焦: Bool
     @State private var 原文命中列表: [原文命中] = []
     @State private var 原文命中序号: Int?
     @State private var 待定位原文: 原文命中?
@@ -1043,6 +1044,7 @@ struct 录音回听: View {
                 TextField("输入关键词", text: Binding(get: { 原文查询 }, set: { 更新原文查询($0) }))
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
+                    .focused($原文搜索聚焦)
                     .accessibilityLabel("搜索此录音的原文")
                     .onSubmit { 切换原文命中(0) }
                 if !原文查询.isEmpty {
@@ -1056,7 +1058,19 @@ struct 录音回听: View {
             .padding(.horizontal, 8)
             .frame(height: 只读 ? 33 : 29)
             .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 8))
-            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(边线色).allowsHitTesting(false) }
+            .overlay {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(边线色)
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                if 原文搜索聚焦 {
+                    RoundedRectangle(cornerRadius: 12)
+                        .inset(by: -3)
+                        .strokeBorder(工作台配色.强调, lineWidth: 2)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
             if !页内关键词.isEmpty {
                 HStack(spacing: 4) {
                     let 数量 = 原文命中列表.count
