@@ -566,30 +566,12 @@ struct 录音回听: View {
                 } 操作: {
                     if 忙 {
                         Text(已有 ? "正在重新生成…" : "正在\(首次)…")
-                        if 类型 == .摘要 {
-                            ProgressView()
-                                .controlSize(.small)
-                                .frame(width: 16, height: 16)
-                                .accessibilityLabel("处理进度")
-                        } else {
-                            处理进度()
-                        }
-                    } else if 有文字稿 {
-                        if let 错误 {
-                            if 类型 == .待办 {
-                                if 草稿 != nil {
-                                    状态说明("确认保存失败，当前关键事项和候选均已保留，可再次确认。\(错误)", 出错: true)
-                                } else {
-                                    状态说明(已有 ? "更新失败，当前\(内容名)仍可用。\(错误)" : 错误, 出错: true)
-                                }
-                            }
-                        } else if 草稿 != nil {
-                            if 类型 == .待办 {
-                                状态说明("确认后才会应用新版，当前内容仍可查看。")
-                            }
-                        } else if 过期 {
-                            状态说明("此\(内容名)基于旧版文字稿")
-                        }
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: 16, height: 16)
+                            .accessibilityLabel("处理进度")
+                    } else if 有文字稿, 错误 == nil, 草稿 == nil, 过期 {
+                        状态说明("此\(内容名)基于旧版文字稿")
                     }
                     if !忙 {
                         if !有文字稿 {
@@ -603,10 +585,13 @@ struct 录音回听: View {
                     }
                 }
                 .zIndex(1)
-                if 类型 == .摘要, !忙 {
+                if !忙 {
                     if let 错误 {
-                        Text(草稿 != nil ? "确认摘要失败，当前摘要和新版候选均已保留。\(错误)"
-                             : 已有 ? "更新失败，当前摘要仍可用。\(错误)" : 错误)
+                        let 确认失败 = 类型 == .摘要
+                            ? "确认摘要失败，当前摘要和新版候选均已保留。"
+                            : "确认保存失败，当前关键事项和候选均已保留，可再次确认。"
+                        Text(草稿 != nil ? 确认失败 + 错误
+                             : 已有 ? "更新失败，当前\(内容名)仍可用。\(错误)" : 错误)
                             .font(.system(size: 12))
                             .foregroundStyle(状态错误色)
                             .fixedSize(horizontal: false, vertical: true)

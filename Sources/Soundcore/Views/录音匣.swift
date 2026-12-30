@@ -1188,7 +1188,7 @@ struct 录音匣: View {
             当前弹窗 = nil
             关闭详情()
         } catch {
-            回收错误 = error.localizedDescription
+            回收错误 = "移入回收站失败 · \(String(describing: error))"
         }
     }
 
