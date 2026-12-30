@@ -17,6 +17,8 @@ struct 回听播放器: View {
     private static let 旗杆距图标左侧 = 旗形尺寸 * 4 / 24
 
     let 回听: 回听控制器
+    let 标题: String
+    let 窗口宽度: CGFloat
     let 文件: URL
     let 标记: [TimeInterval]
     let 边距: CGFloat
@@ -42,6 +44,12 @@ struct 回听播放器: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) {
                     播放按钮
+                    if 窗口宽度 > 640 {
+                        Text(标题)
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                            .frame(maxWidth: 150, alignment: .leading)
+                    }
                     进度与标记.frame(minWidth: 120)
                     时间显示
                     文字稿按钮
