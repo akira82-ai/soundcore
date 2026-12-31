@@ -134,14 +134,14 @@ struct 录音豆管理弹窗: View {
             return 确认移除 == 设备.当前设备标识 ? "移除后，这台录音豆会断开" : "再次点击确认移除连接记录"
         }
         if 设备.正在管理扫描 { return "正在查找附近的录音豆…" }
-        if !设备.管理提示.isEmpty { return 设备.管理提示 }
         if let 刚连接的设备, 刚连接的设备 == 设备.当前设备标识 { return "连接成功" }
         if 设备.在等上次的设备 { return "正在回连上次的录音豆…" }
         if 设备.切换受限 { return "同步结束后可切换设备" }
-        if 新设备.count > 6, !搜索.isEmpty {
+        if 新设备.count > 6, !搜索.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let 可见数量 = 筛选结果.filter { 设备.管理候选的已连接记录($0) == nil }.count
             return "显示 \(可见数量) 台，共 \(新设备.count) 台新设备"
         }
+        if !设备.管理提示.isEmpty { return 设备.管理提示 }
         return ""
     }
 
