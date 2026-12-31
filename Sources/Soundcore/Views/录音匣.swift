@@ -1270,18 +1270,17 @@ struct 录音匣: View {
                     待处理队列: [本机录音库.条目]?,
                     窗口宽度: CGFloat, 主区宽度: CGFloat, 边距: CGFloat) -> some View {
         let 只读 = 条目.删除 != nil
-        let 正文边距 = 只读 ? min(42, max(16, 窗口宽度 * 0.03)) : 边距
+        let 正文边距 = min(42, max(16, 窗口宽度 * 0.03))
         return VStack(spacing: 0) {
-            栏头(高度: 只读 ? 36 : 50, 内距: 只读 ? 正文边距 : 13, 底线: !只读) {
+            栏头(高度: 36, 内距: 正文边距, 底线: false) {
                 Button(action: 关闭详情) {
                     Label {
                         Text("返回\(范围名称)")
                     } icon: {
-                        if 只读 { 界面图标.向左箭头.图像(19) }
-                        else { Image(systemName: "chevron.left") }
+                        界面图标.向左箭头.图像(19)
                     }
-                        .font(只读 ? 字体(14) : nil)
-                        .foregroundStyle(只读 ? 工作台配色.辅助操作 : 正文色)
+                        .font(字体(14))
+                        .foregroundStyle(工作台配色.辅助操作)
                         .lineLimit(1)
                 }
                 .buttonStyle(.plain)
@@ -1307,34 +1306,37 @@ struct 录音匣: View {
                             .弹窗焦点边线(焦点 == .队列)
                     }
                     Button {
+                        do { try 控制器.切换加星(条目) }
+                        catch { self.错误 = String(describing: error) }
+                    } label: {
+                        let 已加星 = 条目.已加星 == true
+                        (已加星 ? 界面图标.实心星 : .星形).图像()
+                            .foregroundStyle(已加星 ? 待整理色 : 正文色)
+                            .frame(width: 33, height: 33)
+                            .background(已加星 ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(条目.已加星 == true ? "取消加星" : "加星")
+                    .help(条目.已加星 == true ? "取消加星" : "加星")
+                    Button {
                         回收错误 = nil
                         当前弹窗 = .确认回收(条目.id)
                     } label: {
-                        界面图标.回收站.图像().foregroundStyle(工作台配色.错误)
+                        界面图标.回收站.图像()
+                            .foregroundStyle(工作台配色.错误)
+                            .frame(width: 30, height: 33)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("移入回收站")
                     .help("移入回收站")
                     .focusable()
                     .focused($焦点, equals: .移入回收站)
-                    Button {
-                        do { try 控制器.切换加星(条目) }
-                        catch { self.错误 = String(describing: error) }
-                    } label: {
-                        HStack(spacing: 4) {
-                            (条目.已加星 == true ? 界面图标.实心星 : .星形).图像()
-                            Text(条目.已加星 == true ? "已加星" : "加星")
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(条目.已加星 == true ? 待整理色 : 正文色)
-                    .accessibilityLabel(条目.已加星 == true ? "取消加星" : "加星")
                 }
             }
-            .padding(.top, 只读 ? 21 : 0)
-            .padding(.bottom, 只读 ? 16 : 0)
+            .padding(.top, 21)
+            .padding(.bottom, 只读 ? 16 : 14)
             if let 错误 {
                 异常提示(错误) {
                     Button("关闭") { self.错误 = nil }
@@ -1344,14 +1346,11 @@ struct 录音匣: View {
             let 定位 = 详情命中.flatMap { $0.命中.编号 == 条目.编号 ? $0 : nil }
             let 详情时长 = 回听时间(条目.时长, 总时长: 条目.时长)
             let 录制日期 = 条目.录制时间.map { 日期 in
-                if 只读 {
-                    return 日期.formatted(.verbatim(
-                        "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
-                        locale: Locale(identifier: "en_US_POSIX"), timeZone: 录音匣控制器.录音列表时区,
-                        calendar: Calendar(identifier: .gregorian)
-                    ))
-                }
-                return 日期.formatted(date: .numeric, time: .shortened)
+                日期.formatted(.verbatim(
+                    "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
+                    locale: Locale(identifier: "en_US_POSIX"), timeZone: 录音匣控制器.录音列表时区,
+                    calendar: Calendar(identifier: .gregorian)
+                ))
             } ?? "日期未知"
             let 队列 = 队列已展开 ? 待处理队列?.map { 录音 in
                 录音整理队列.条目(录音: 录音, 说明: 队列行说明(录音.id))
@@ -1371,7 +1370,7 @@ struct 录音匣: View {
                     }
                 },
                 来自待处理: 待处理队列 != nil, 队列: 队列, 打开队列录音: 打开录音,
-                录制信息: 只读 ? "\(录制日期)   \(详情时长)" : "\(录制日期) · \(详情时长)",
+                录制信息: "\(录制日期)   \(详情时长)",
                 录音状态: 只读 ? "已删除" : 主状态(条目).rawValue,
                 文件: 控制器.回听文件(编号: 条目.编号),
                 标记: 条目.标记,

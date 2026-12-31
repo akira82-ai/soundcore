@@ -8,7 +8,7 @@ struct 录音标题栏: View {
     let 稿: 转录控制器.文字稿?
     let 整理: 整理控制器
     let 内容宽度: CGFloat
-    let 只读标题字号: CGFloat
+    let 标题字号: CGFloat
     let 录制信息: String
     let 录音状态: String
     let 保存: ((String) throws -> Void)?
@@ -23,17 +23,19 @@ struct 录音标题栏: View {
     private static let 状态条文字色 = Color(red: 32 / 255, green: 39 / 255, blue: 53 / 255)
     private static let 状态条蓝色 = Color(red: 24 / 255, green: 90 / 255, blue: 202 / 255)
     private static let 元信息字号: CGFloat = 12
-    private static let 同排元信息底部留白 = max(0, 3 + NSFont.systemFont(ofSize: 元信息字号).descender
-        - 录音标题输入框.标题字体.descender)
+    private var 标题字体: NSFont {
+        NSFont(name: "PingFangSC-Semibold", size: 标题字号) ?? .boldSystemFont(ofSize: 标题字号)
+    }
+
+    private var 同排元信息底部留白: CGFloat {
+        max(0, 3 + NSFont.systemFont(ofSize: Self.元信息字号).descender - 标题字体.descender)
+    }
 
     private var 标题输入: Binding<String> {
         Binding(get: { 草稿 ?? 标题 }, set: { 草稿 = $0; 保存错误 = nil })
     }
 
     private var 窄详情: Bool {
-        let 只读字体 = NSFont(name: "PingFangSC-Semibold", size: 只读标题字号)
-            ?? NSFont.boldSystemFont(ofSize: 只读标题字号)
-        let 标题字体 = 保存 == nil ? 只读字体 : 录音标题输入框.标题字体
         let 标题宽 = (标题 as NSString).size(withAttributes: [.font: 标题字体]).width
         let 信息宽 = ("\(录制信息) · \(录音状态)" as NSString)
             .size(withAttributes: [.font: NSFont.systemFont(ofSize: Self.元信息字号)]).width
@@ -42,7 +44,7 @@ struct 录音标题栏: View {
     }
 
     var body: some View {
-        let 单行高度 = 录音标题输入框.单行高度
+        let 单行高度 = 录音标题输入框.测量高度("输入标题", 宽度: 486, 字体: 标题字体)
         VStack(alignment: .leading, spacing: 6) {
             let 布局 = 窄详情 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                 : AnyLayout(HStackLayout(alignment: .bottom, spacing: 14))
@@ -54,8 +56,8 @@ struct 录音标题栏: View {
                                 几何.size.height <= 单行高度 + 1
                             } action: { 标题单行 = $0 }
                     } else {
-                        Text(标题).font(.custom("PingFangSC-Semibold", fixedSize: 只读标题字号))
-                            .tracking(-只读标题字号 * 0.055)
+                        Text(标题).font(.custom("PingFangSC-Semibold", fixedSize: 标题字号))
+                            .tracking(-标题字号 * 0.055)
                             .fixedSize(horizontal: false, vertical: true)
                             // 对齐原型标题行框，去掉 SwiftUI 字体行框多出的上下留白。
                             .padding(.vertical, -4)
@@ -77,7 +79,7 @@ struct 录音标题栏: View {
                     }
                     .fixedSize()
                     // 标题是 AppKit 输入框，需补偿两种字体在末行下方保留的空间差。
-                    .padding(.bottom, 保存 == nil ? 2 : max(0, Self.同排元信息底部留白 - (标题单行 ? 1.5 : 0)))
+                    .padding(.bottom, 保存 == nil ? 2 : max(0, 同排元信息底部留白 - (标题单行 ? 1.5 : 0)))
                 }
             }
             if let 保存错误 { 异常提示("标题保存失败 · \(保存错误)") }
@@ -211,7 +213,7 @@ struct 录音标题栏: View {
 
     private var 输入框: some View {
         let 序号 = 退出编辑序号
-        return 录音标题输入框(输入: 标题输入, 退出编辑序号: 序号, 提交: { 文字, 离开 in
+        return 录音标题输入框(输入: 标题输入, 字体: 标题字体, 退出编辑序号: 序号, 提交: { 文字, 离开 in
             // 同一个点击可能既触发失焦，又触发保存按钮。已提交的草稿无需再保存。
             guard 序号 == 退出编辑序号 else { return }
             提交(文字, 离开: 离开)
@@ -233,26 +235,32 @@ struct 录音标题栏: View {
                 } label: {
                     界面图标.勾选.图像()
                         .frame(width: 30, height: 30)
-                        .foregroundStyle(.tint)
-                        .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.tint.opacity(0.25)))
+                        .foregroundStyle(工作台配色.强调)
+                        .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(工作台配色.边线))
+                        .opacity(显示勾选 ? 1 : 0.5)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("保存标题")
                 .help("保存标题（回车）")
-                .opacity(显示勾选 ? 1 : 0)
                 .disabled(!显示勾选)
                 .allowsHitTesting(显示勾选)
                 .accessibilityHidden(!显示勾选)
             }
             if 稿?.有文字 == true {
                 Button { 整理.生成标题(编号: 编号, 稿: 稿) } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 6) {
                         界面图标.闪光.图像()
                         Text("AI 生成")
                     }
+                    .font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 30)
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(.tint)
+                .buttonStyle(.plain)
+                .foregroundStyle(工作台配色.强调)
+                .opacity(整理.标题建议列表[编号] == nil ? 1 : 0.5)
                 .fixedSize()
                 .disabled(整理.标题建议列表[编号] != nil)
                 .accessibilityLabel("AI 生成标题")
@@ -282,21 +290,20 @@ struct 录音标题栏: View {
 }
 
 private struct 录音标题输入框: NSViewRepresentable {
-    static let 标题字体 = NSFont(name: "PingFangSC-Semibold", size: 27) ?? .boldSystemFont(ofSize: 27)
-    static let 单行高度 = 测量高度("输入标题", 宽度: 486, 字体: 标题字体)
     private static let 换行样式: NSParagraphStyle = {
         let 样式 = NSMutableParagraphStyle()
         样式.lineBreakMode = .byWordWrapping
         return 样式
     }()
     @Binding var 输入: String
+    let 字体: NSFont
     let 退出编辑序号: Int
     let 提交: (String, Bool) -> Void
     let 恢复: () -> String
 
     func makeNSView(context: Context) -> NSTextField {
         let 输入框 = NSTextField()
-        输入框.font = Self.标题字体
+        输入框.font = 字体
         输入框.setAccessibilityLabel("录音标题")
         输入框.placeholderString = "输入标题"
         输入框.isBordered = false
@@ -316,6 +323,7 @@ private struct 录音标题输入框: NSViewRepresentable {
         let 退出编辑 = 协调.视图.退出编辑序号 != 退出编辑序号
         协调.视图 = self
         输入框.isEnabled = context.environment.isEnabled
+        if 输入框.font != 字体 { 输入框.font = 字体 }
         let 编辑器 = 输入框.currentEditor() as? NSTextView
         if 退出编辑, let 编辑器 {
             // 等本轮视图更新结束，再结束 AppKit 的编辑会话。
@@ -332,11 +340,10 @@ private struct 录音标题输入框: NSViewRepresentable {
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSTextField, context: Context) -> CGSize? {
         let 宽度 = min(486, max(1, proposal.width ?? 486))
         let 文字 = 输入.isEmpty ? "输入标题" : 输入
-        let 字体 = nsView.font ?? NSFont.boldSystemFont(ofSize: 27)
         return CGSize(width: 宽度, height: context.coordinator.测量高度(文字, 宽度: 宽度, 字体: 字体))
     }
 
-    private static func 测量高度(_ 文字: String, 宽度: CGFloat, 字体: NSFont) -> CGFloat {
+    fileprivate static func 测量高度(_ 文字: String, 宽度: CGFloat, 字体: NSFont) -> CGFloat {
         let 文字高度 = (文字 as NSString).boundingRect(
             with: CGSize(width: max(1, 宽度 - 4), height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],

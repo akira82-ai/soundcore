@@ -158,12 +158,12 @@ struct 录音回听: View {
         }
         VStack(alignment: .leading, spacing: 只读 ? 0 : 12) {
             录音标题栏(标题: 标题, 编号: 编号, 稿: 转录.文字稿列表[编号], 整理: 整理,
-                     内容宽度: 内容宽度, 只读标题字号: min(42, max(28, 窗口宽度 * 0.038)),
+                     内容宽度: 内容宽度, 标题字号: min(42, max(28, 窗口宽度 * 0.038)),
                      录制信息: 录制信息, 录音状态: 标题状态, 保存: 只读 ? nil : 保存标题)
                 .padding(.horizontal, 边距)
-                .padding(.top, 只读 ? 0 : 22)
+                .padding(.top, 只读 ? 0 : 7)
 
-            HStack(spacing: 只读 ? 20 : 14) {
+            HStack(spacing: 20) {
                 ForEach(页签.allCases, id: \.self) { 页 in
                     let 选中 = 当前页签 == 页
                     let 强调 = 工作台配色.辅助操作
@@ -183,9 +183,8 @@ struct 录音回听: View {
                             }
                                 .font(只读 ? .system(size: 14, weight: 选中 ? .bold : .regular) : nil)
                                 .fontWeight(选中 ? (只读 ? .bold : .semibold) : .regular)
-                                .foregroundStyle(选中 ? 强调 : 只读 ? 工作台配色.次级正文 : 工作台配色.正文)
-                                .padding(.horizontal, 只读 ? 0 : 5)
-                                .frame(height: 只读 ? 41 : nil)
+                                .foregroundStyle(选中 ? 强调 : 工作台配色.次级正文)
+                                .frame(height: 只读 ? 41 : 27)
                             Rectangle()
                                 .fill(选中 ? 强调 : .clear)
                                 .frame(height: 2)
@@ -552,7 +551,9 @@ struct 录音回听: View {
                 .padding(.top, 40)
                 .padding(.bottom, 24)
             } else {
-                状态栏(显示容器: (类型 != .摘要 || !已有) && !普通零条结果) {
+                let 普通已生成 = 已有 && !忙 && 错误 == nil && 草稿 == nil && !过期
+                状态栏(显示容器: !普通已生成 && (类型 != .摘要 || !已有) && !普通零条结果,
+                    已生成内容样式: 普通已生成) {
                     if 已有 {
                         录音标签栏(标签: 整理.标签(键), 选择器已打开: 编辑标签键 == 键,
                               打开标签: 打开标签, 编辑标签: { 编辑标签(键) }, 入口已消失: 标签入口已消失)
@@ -605,7 +606,9 @@ struct 录音回听: View {
                     整理预览(键, 草稿: 草稿)
                 }
             }
-            if 类型 == .摘要, 已有 || 展开手写摘要 || (!首次生成空态 && !忙 && 错误 == nil) { 摘要正文 }
+            if 类型 == .摘要, 已有 || 展开手写摘要 || (!首次生成空态 && !忙 && 错误 == nil) {
+                摘要正文.padding(.top, !只读 && 已有 && !忙 && 错误 == nil && 草稿 == nil && !过期 ? 5 : 0)
+            }
             if 类型 == .待办, let 待办 = 结果?.待办列表 {
                 if let 删除事项错误 { 异常提示(删除事项错误) }
                 if let 事项保存错误 {
@@ -628,12 +631,13 @@ struct 录音回听: View {
                                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                                     Text(类别.rawValue)
                                         .fontWeight(.semibold)
-                                        .foregroundStyle(.primary.opacity(0.84))
+                                        .foregroundStyle(只读 ? .primary.opacity(0.84) : 次要色)
                                     Text(同类.count, format: .number)
+                                        .font(.system(size: 10))
                                         .foregroundStyle(次要色)
                                 }
                                 .font(.custom("PingFang SC", fixedSize: 12))
-                                .padding(.bottom, 只读 ? 0 : 3)
+                                .padding(.bottom, 只读 ? 0 : 4)
                                 .accessibilityAddTraits(.isHeader)
                                 ForEach(同类) { 条 in
                                     关键事项行(
@@ -1622,7 +1626,7 @@ struct 录音回听: View {
     }
 
     private func 状态栏<说明: View, 操作组: View>(
-        显示容器: Bool = true,
+        显示容器: Bool = true, 已生成内容样式: Bool = false,
         @ViewBuilder _ 说明视图: () -> 说明, @ViewBuilder 操作: () -> 操作组
     ) -> some View {
         let 说明 = 说明视图().fixedSize(horizontal: false, vertical: true)
@@ -1630,7 +1634,7 @@ struct 录音回听: View {
             if 来自待处理 { 整理流转栏 }
             操作()
         }
-        .buttonStyle(状态栏按钮样式())
+        .buttonStyle(状态栏按钮样式(高度: 已生成内容样式 ? 34 : 28, 浮层底色: 已生成内容样式))
         let 背景 = RoundedRectangle(cornerRadius: 8)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 10) {
@@ -1656,16 +1660,18 @@ struct 录音回听: View {
     private struct 状态栏按钮样式: ButtonStyle {
         var 主操作 = false
         var 高度: CGFloat = 28
+        var 浮层底色 = false
         @Environment(\.isEnabled) private var 可用
 
         func makeBody(configuration: Configuration) -> some View {
-            let 边框 = RoundedRectangle(cornerRadius: 6)
-            configuration.label
+            let 边框 = RoundedRectangle(cornerRadius: 浮层底色 ? 8 : 6)
+            let 底色 = 浮层底色 ? 工作台配色.控件 : 工作台配色.导航
+            return configuration.label
                 .font(.system(size: 13))
                 .foregroundStyle(主操作 ? 工作台配色.强调前景 : 工作台配色.正文)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, 浮层底色 ? 11 : 8)
                 .frame(minHeight: 高度)
-                .background((主操作 ? 工作台配色.强调 : 工作台配色.导航).opacity(configuration.isPressed ? 0.6 : 1), in: 边框)
+                .background((主操作 ? 工作台配色.强调 : 底色).opacity(configuration.isPressed ? 0.6 : 1), in: 边框)
                 .overlay { 边框.strokeBorder(工作台配色.边线) }
                 .opacity(可用 ? 1 : 0.5)
         }
@@ -1763,8 +1769,9 @@ private struct 关键事项行: View {
     private var 只读: Bool { 已确认 == nil }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            HStack(alignment: .top, spacing: 只读 ? 13 : 6) {
+        let 勾选中心 = 只读 ? 9.5 : 10.5
+        return HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 13) {
                 Group {
                     if let 已确认 {
                         Toggle(事项.正文, isOn: 已确认)
@@ -1772,11 +1779,11 @@ private struct 关键事项行: View {
                             .focusable()
                             .focused(焦点, equals: .事项(事项.id))
                     } else {
-                        关键事项勾选标记(已选: 事项.完成, 只读: true)
+                        关键事项勾选标记(已选: 事项.完成)
                             .accessibilityLabel(事项.完成 ? "已完成" : "未完成")
                     }
                 }
-                .alignmentGuide(.top) { 尺寸 in 尺寸[VerticalAlignment.center] - (只读 ? 9.5 : 10.5) }
+                .alignmentGuide(.top) { 尺寸 in 尺寸[VerticalAlignment.center] - 勾选中心 }
                 if let 编辑正文 {
                     关键事项输入框(正文: 编辑正文, 结束编辑: 结束编辑)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1810,10 +1817,10 @@ private struct 关键事项行: View {
                 }
             }
         }
-        .frame(minHeight: 只读 ? 23 : nil, alignment: .topLeading)
-        .padding(.vertical, 只读 ? 11 : 10.5)
-        .padding(.leading, 只读 ? 9 : 0)
-        .padding(.trailing, 只读 ? 5 : 0)
+        .frame(minHeight: 只读 ? 23 : 28, alignment: .topLeading)
+        .padding(.vertical, 11)
+        .padding(.leading, 9)
+        .padding(.trailing, 5)
         .contentShape(Rectangle())
         .onHover { 悬停行 = $0 }
     }
@@ -1822,8 +1829,8 @@ private struct 关键事项行: View {
         Text(事项.正文)
             .font(.custom("PingFang SC", fixedSize: 14))
             .lineSpacing(1)
-            .strikethrough(只读 && 事项.完成)
-            .foregroundStyle(只读 ? (事项.完成 ? 工作台配色.次要文字 : 工作台配色.正文) : .primary)
+            .strikethrough(事项.完成)
+            .foregroundStyle(事项.完成 ? 工作台配色.次要文字 : 工作台配色.正文)
             .fixedSize(horizontal: false, vertical: true)
             .overlay {
                 if 搜索命中 && 焦点.wrappedValue == .事项(事项.id) {
@@ -1854,13 +1861,12 @@ private struct 关键事项勾选样式: ToggleStyle {
 
 private struct 关键事项勾选标记: View {
     let 已选: Bool
-    var 只读 = false
 
     var body: some View {
-        let 圆角: CGFloat = 只读 ? 2 : 3
-        let 尺寸: CGFloat = 只读 ? 13 : 14
-        let 未选底色 = 只读 ? Color(white: 0.20) : 工作台配色.控件
-        let 未选边色 = 只读 ? Color(white: 0.38) : 工作台配色.次要文字
+        let 圆角: CGFloat = 2
+        let 尺寸: CGFloat = 13
+        let 未选底色 = Color(white: 0.20)
+        let 未选边色 = Color(white: 0.38)
 
         RoundedRectangle(cornerRadius: 圆角)
             .fill(已选 ? 工作台配色.强调 : 未选底色)
