@@ -166,7 +166,7 @@ struct 录音回听: View {
             HStack(spacing: 只读 ? 20 : 14) {
                 ForEach(页签.allCases, id: \.self) { 页 in
                     let 选中 = 当前页签 == 页
-                    let 强调 = 只读 ? 工作台配色.辅助操作 : 工作台配色.强调
+                    let 强调 = 工作台配色.辅助操作
                     Button {
                         guard 当前页签 != .待办 || 页 == .待办 || 保存事项正文() else { return }
                         guard 当前页签 != .文字稿 || 页 == .文字稿 || 自动保存正文() else { return }

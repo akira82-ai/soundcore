@@ -611,7 +611,7 @@ struct 录音匣: View {
                     HStack(spacing: 4) {
                         Text(名称)
                         Text(数量, format: .number).monospacedDigit()
-                            .foregroundStyle(已选 ? 强调色 : 次要色)
+                            .foregroundStyle(次要色)
                     }
                     .font(字体(12, 已选 ? .bold : .regular))
                     .padding(.horizontal, 10)
@@ -619,7 +619,7 @@ struct 录音匣: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(已选 ? 强调色 : 正文色)
+                .foregroundStyle(已选 ? 工作台配色.辅助操作 : 正文色)
                 .background(已选 ? 选中行色 : .clear, in: Capsule())
                 .focusable()
                 .accessibilityLabel("\(名称)，\(数量) 条")
@@ -644,7 +644,7 @@ struct 录音匣: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(已选 ? 强调色 : 次要色)
+                .foregroundStyle(已选 ? 工作台配色.辅助操作 : 工作台配色.次级正文)
                 .background(已选 ? 选中行色 : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .focusable()
                 .accessibilityLabel("按\(选项.rawValue)排序")
@@ -653,7 +653,7 @@ struct 录音匣: View {
         }
         .font(字体(12))
         .padding(2)
-        .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 8))
+        .background(工作台配色.导航, in: RoundedRectangle(cornerRadius: 8))
         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(边线色).allowsHitTesting(false) }
         .fixedSize(horizontal: true, vertical: false)
     }
@@ -806,7 +806,7 @@ struct 录音匣: View {
                     }
                     if 列表.isEmpty {
                         空列表(待处理 ? "待处理录音已清空" : "这里暂无录音",
-                             高度: 当前范围 == .全部 || 待处理 || 当前范围 == .加星 ? 86 : 74)
+                             高度: 当前范围 == .全部 || 待处理 || 当前范围 == .加星 || 当前范围 == .已删除 ? 86 : 74)
                     } else {
                         表头(列宽)
                         if 按时长 {
@@ -1329,7 +1329,7 @@ struct 录音匣: View {
                         .padding(.vertical, 7)
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(条目.已加星 == true ? Color.yellow : 正文色)
+                    .foregroundStyle(条目.已加星 == true ? 待整理色 : 正文色)
                     .accessibilityLabel(条目.已加星 == true ? "取消加星" : "加星")
                 }
             }
