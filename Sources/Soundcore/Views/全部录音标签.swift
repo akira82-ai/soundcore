@@ -25,7 +25,7 @@ struct 全部录音标签: View {
         let 结果 = 标签.filter { 关键词.isEmpty || 整理.标签标识($0).contains(关键词) }
         VStack(spacing: 0) {
             HStack {
-                Text("全部标签").font(.system(size: 16, weight: .semibold))
+                Text("全部标签").font(.system(size: 17, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(action: 关闭) {
@@ -40,56 +40,72 @@ struct 全部录音标签: View {
                 .modifier(设置焦点线())
                 .accessibilityLabel("关闭")
             }
-            .padding(EdgeInsets(top: 16, leading: 16, bottom: 12, trailing: 16))
-            TextField("搜索标签", text: $搜索, prompt: Text("搜索标签").foregroundStyle(次要色))
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 8)
-                .frame(height: 34)
-                .弹窗焦点边线(搜索聚焦, 边框: 边框色)
-                .focused($搜索聚焦)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 10)
+            .padding(.bottom, 12)
+            HStack(spacing: 4) {
+                TextField("搜索标签", text: $搜索, prompt: Text("搜索标签").foregroundStyle(次要色))
+                    .textFieldStyle(.plain)
+                    .accessibilityLabel("搜索标签")
+                    .focused($搜索聚焦)
+                if !搜索.isEmpty {
+                    Button(action: 清空搜索) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .semibold))
+                            .frame(width: 24, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .弹窗键盘按钮(执行: 清空搜索)
+                    .modifier(设置焦点线())
+                    .accessibilityLabel("清空标签搜索")
+                }
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 6)
+            .frame(height: 42)
+            .弹窗焦点边线(搜索聚焦, 圆角: 8, 边框: 边框色)
+            .padding(.bottom, 9)
             HStack {
                 Text("已选 \(勾选.count) 个").foregroundStyle(次要色)
                 Spacer()
                 Button("删除标签") { 确认删除 = true }
                     .buttonStyle(.plain)
-                    .foregroundStyle(设置配色.警示文字)
+                    .foregroundStyle(工作台配色.错误)
                     .opacity(勾选.isEmpty ? 0.5 : 1)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: 34)
+                    .contentShape(Rectangle())
                     .弹窗键盘按钮 { 确认删除 = true }
                     .modifier(设置焦点线(圆角: 4))
                     .disabled(勾选.isEmpty)
             }
             .font(.system(size: 12))
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
+            .padding(.bottom, 9)
             ScrollViewReader { 代理 in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         Color.clear.frame(height: 0).id("标签列表顶部").accessibilityHidden(true)
                         if 结果.isEmpty {
                             Text("没有匹配的标签").font(.system(size: 13)).foregroundStyle(次要色)
-                                .padding(8)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 34)
                         }
                         ForEach(结果, id: \.self) { 名称 in 标签行(名称) }
                     }
-                    .padding(.horizontal, 10)
                 }
                 .onChange(of: 搜索) { 代理.scrollTo("标签列表顶部", anchor: .top) }
                 .frame(height: 列表高度)
             }
         }
-        .padding(.bottom, 10)
+        .padding(17)
         .frame(width: 422)
         .foregroundStyle(工作台配色.正文)
-        .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(边框色).allowsHitTesting(false) }
+        .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(边框色).allowsHitTesting(false) }
         .shadow(color: .black.opacity(0.22), radius: 30, y: 16)
         .accessibilityElement(children: .contain)
-        .onKeyPress(.escape) {
-            guard !确认删除, 错误 == nil else { return .ignored }
+        .onExitCommand {
+            guard !确认删除, 错误 == nil else { return }
             关闭()
-            return .handled
         }
         .onAppear { DispatchQueue.main.async { 搜索聚焦 = true } }
         .alert("删除已选的 \(勾选.count) 个标签？", isPresented: $确认删除) {
@@ -127,7 +143,7 @@ struct 全部录音标签: View {
                 .buttonStyle(.plain)
                 .font(.system(size: 12))
                 .foregroundStyle(工作台配色.辅助操作)
-                .frame(width: 56)
+                .frame(width: 56, alignment: .trailing)
                 .opacity(数量 > 0 ? 1 : 0)
                 .弹窗键盘按钮 { 查看(名称) }
                 .modifier(设置焦点线(圆角: 4))
@@ -143,6 +159,11 @@ struct 全部录音标签: View {
             if 正在悬停 { 悬停 = 名称 }
             else if 悬停 == 名称 { 悬停 = nil }
         }
+    }
+
+    private func 清空搜索() {
+        搜索 = ""
+        搜索聚焦 = true
     }
 
     private func 删除() {

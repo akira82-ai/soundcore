@@ -677,40 +677,36 @@ struct 录音匣: View {
     }
 
     private func 标签筛选栏(_ 类型: Set<整理控制器.类型>, 选中: 整理控制器.类型?) -> some View {
-        let 空状态 = 类型.isEmpty
-        return HStack {
-            标签筛选按钮(nil, 选中: 选中, 空状态: 空状态)
+        HStack(spacing: 6) {
+            标签筛选按钮(nil, 选中: 选中)
             ForEach(整理控制器.类型.allCases.filter { 类型.contains($0) }, id: \.self) {
                 标签筛选按钮($0, 选中: 选中)
             }
             Spacer()
         }
-        .padding(.horizontal, 空状态 ? 0 : 8)
-        .padding(.top, 空状态 ? 4 : 8)
-        .padding(.bottom, 空状态 ? 10 : 8)
-        .overlay(alignment: .bottom) {
-            if !空状态 { 横线 }
-        }
+        .padding(.bottom, 10)
     }
 
-    private func 标签筛选按钮(_ 类型: 整理控制器.类型?, 选中: 整理控制器.类型?, 空状态: Bool = false) -> some View {
+    private func 标签筛选按钮(_ 类型: 整理控制器.类型?, 选中: 整理控制器.类型?) -> some View {
+        let 已选 = 选中 == 类型
         let 执行 = {
             标签筛选 = 类型
             重置范围()
         }
         return Button(action: 执行) {
             Text(类型?.显示名称 ?? "全部")
-                .font(空状态 ? 字体(12, .bold) : nil)
-                .foregroundStyle(空状态 ? AnyShapeStyle(Color(red: 191 / 255, green: 201 / 255, blue: 1)) : AnyShapeStyle(.foreground))
-                .padding(.horizontal, 空状态 ? 10 : 7)
-                .padding(.vertical, 空状态 ? 6 : 3)
+                .font(字体(12, 已选 ? .bold : .regular))
+                .foregroundStyle(已选 ? 工作台配色.辅助操作 : 工作台配色.次级正文)
+                .padding(.horizontal, 10)
+                .frame(minHeight: 28)
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .background(选中 == 类型 ? 选中行色 : .clear, in: RoundedRectangle(cornerRadius: 空状态 ? 20 : 6))
+        .background(已选 ? 选中行色 : .clear, in: Capsule())
         .弹窗键盘按钮(执行: 执行)
         .focused($焦点, equals: .标签筛选(类型))
-        .弹窗焦点边线(焦点 == .标签筛选(类型), 圆角: 空状态 ? 20 : 6)
-        .accessibilityAddTraits(选中 == 类型 ? .isSelected : [])
+        .弹窗焦点边线(焦点 == .标签筛选(类型), 圆角: 20)
+        .accessibilityAddTraits(已选 ? .isSelected : [])
     }
 
     private func 标签结果行(_ 录音: 本机录音库.条目, 键: 整理控制器.键) -> some View {
@@ -724,27 +720,28 @@ struct 录音匣: View {
             返回焦点 = .标签结果(键)
             标签定位 += 1
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack {
+            HStack(spacing: 9) {
+                VStack(alignment: .leading, spacing: 3) {
                     Text(录音.标题).font(字体(14, .semibold)).lineLimit(1)
-                    Spacer(minLength: 0)
-                    if let 时间 = 录音.录制时间 {
-                        Text(时间.formatted(.dateTime.month().day().hour().minute()))
-                            .font(字体(11)).foregroundStyle(次要色)
+                    HStack(spacing: 7) {
+                        Text(键.类型.显示名称).fontWeight(.semibold)
+                            .foregroundStyle(工作台配色.辅助操作).fixedSize()
+                        Text(预览).lineLimit(1)
                     }
+                    .font(字体(12)).foregroundStyle(次要色)
                 }
-                HStack(spacing: 5) {
-                    Text(键.类型.显示名称).fontWeight(.semibold)
-                        .foregroundStyle(强调色).fixedSize()
-                    Text(预览).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if let 时间 = 录音.录制时间 {
+                    Text(时间.formatted(.dateTime.month().day().hour().minute()))
+                        .font(字体(11)).foregroundStyle(次要色)
+                        .fixedSize()
                 }
-                .font(字体(12)).foregroundStyle(次要色)
             }
-            .padding(8).frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+            .padding(8).frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(返回焦点 == .标签结果(键) ? 选中行色 : 工作台配色.控件, in: RoundedRectangle(cornerRadius: 7))
+        .background(返回焦点 == .标签结果(键) ? 选中行色 : .clear, in: RoundedRectangle(cornerRadius: 7))
         .focusable()
         .focused($焦点, equals: .标签结果(键))
     }
@@ -789,11 +786,17 @@ struct 录音匣: View {
                 .padding(.bottom, 20)
                 if let 标签结果 {
                     标签筛选栏(标签类型, 选中: 有效筛选)
-                    ForEach(标签结果) { 内容 in
-                        标签结果行(内容.录音, 键: 内容.键)
-                    }
                     if 标签结果.isEmpty {
                         空列表("没有关联内容", 高度: 88)
+                    } else {
+                        LazyVStack(spacing: 3) {
+                            ForEach(标签结果) { 内容 in
+                                标签结果行(内容.录音, 键: 内容.键)
+                            }
+                        }
+                        .padding(6)
+                        .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(边线色).allowsHitTesting(false) }
                     }
                 } else {
                     if 当前范围 == .全部, 当前标签 == nil, let 回听 = 控制器.最近回听(列表) {
@@ -1158,28 +1161,67 @@ struct 录音匣: View {
 
     private func 回收确认(_ 录音: 本机录音库.条目) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("移入回收站？").font(.title3.bold())
-            Text("「\(录音.标题)」将从录音库移除，可在回收站恢复。")
-                .foregroundStyle(次要色)
-            if let 回收错误 { 异常提示(回收错误) }
             HStack {
+                Text("移入回收站？")
+                    .font(字体(17, .bold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { 当前弹窗 = nil } label: {
+                    Image(systemName: "xmark")
+                        .font(字体(13, .semibold))
+                        .frame(width: 33, height: 33)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .弹窗键盘按钮 { 当前弹窗 = nil }
+                .modifier(设置焦点线())
+                .accessibilityLabel("关闭")
+            }
+            Text("「\(录音.标题)」将从录音库移除，可在回收站恢复。")
+                .font(字体(14))
+                .fixedSize(horizontal: false, vertical: true)
+            if let 回收错误 { 异常提示(回收错误) }
+            HStack(spacing: 7) {
                 Spacer()
                 Button("取消") { 当前弹窗 = nil }
-                    .buttonStyle(备份面板按钮样式())
+                    .buttonStyle(回收确认按钮样式())
                     .弹窗键盘按钮 { 当前弹窗 = nil }
                     .modifier(设置焦点线(焦点: $回收取消聚焦))
                     .keyboardShortcut(.cancelAction)
                 Button("移入回收站", role: .destructive) { 确认移入回收站(录音) }
-                    .buttonStyle(备份面板按钮样式())
+                    .buttonStyle(回收确认按钮样式(主要: true))
                     .弹窗键盘按钮 { 确认移入回收站(录音) }
                     .modifier(设置焦点线())
             }
+            .padding(.top, 14)
         }
-        .padding(16)
-        .frame(width: 400, alignment: .leading)
-        .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(边线色).allowsHitTesting(false) }
+        .padding(18)
+        .frame(maxWidth: 540, alignment: .leading)
+        .background(工作台配色.主区, in: RoundedRectangle(cornerRadius: 16))
+        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(边线色).allowsHitTesting(false) }
+        .shadow(color: .black.opacity(0.28), radius: 30, y: 12)
+        .padding(.horizontal, 14)
+        .onExitCommand { 当前弹窗 = nil }
         .task { 回收取消聚焦 = true }
+    }
+
+    private struct 回收确认按钮样式: ButtonStyle {
+        var 主要 = false
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(主要 ? 工作台配色.强调前景 : 工作台配色.正文)
+                .padding(.horizontal, 11)
+                .frame(minHeight: 35)
+                .background(主要 ? 工作台配色.强调 : 工作台配色.控件, in: RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(主要 ? .clear : 工作台配色.边线)
+                        .allowsHitTesting(false)
+                }
+                .opacity(configuration.isPressed ? 0.8 : 1)
+        }
     }
 
     private func 确认移入回收站(_ 录音: 本机录音库.条目) {

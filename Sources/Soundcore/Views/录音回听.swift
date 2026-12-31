@@ -1023,7 +1023,8 @@ struct 录音回听: View {
                         : AnyLayout(HStackLayout(alignment: .top, spacing: 16))
                     let 导航段落 = 阅读块.map(\.切片.lowerBound)
                     let 主题标题 = 主题起点.filter { $0.value.subtopics?.isEmpty == false }.mapValues(\.title)
-                    let 所选索引 = 当前段落帧.flatMap { 帧 in 稿.段落列表.firstIndex { $0.开始帧 == 帧 } }
+                    let 所选帧 = 当前段落帧 ?? 稿.段落列表.first?.开始帧
+                    let 所选索引 = 稿.段落列表.firstIndex { $0.开始帧 == 所选帧 }
                     let 所选导航 = 所选索引.flatMap { 索引 in
                         阅读块.first { $0.切片.contains(索引) }?.切片.lowerBound
                     }
@@ -1228,8 +1229,8 @@ struct 录音回听: View {
             .accessibilityAddTraits(.isHeader)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 9)
-            .padding(.top, 只读 ? 17 : 0)
-            .padding(.bottom, 只读 ? 17 : 0)
+            .padding(.top, 只读 ? 17 : 12)
+            .padding(.bottom, 只读 ? 17 : 8)
     }
 
     private func 文字稿阅读块(_ 稿: 转录控制器.文字稿, 阅读块: [转录控制器.文字稿.阅读块],
@@ -1241,12 +1242,9 @@ struct 录音回听: View {
             ForEach(阅读块, id: \.切片.lowerBound) { 块 in
                 let 索引 = 块.切片.lowerBound
                 let 主题索引 = 主题起点[索引]
-                let 只读高亮 = 只读 && 块.切片.contains {
-                    稿.段落列表[$0].开始帧 == (当前段落帧 ?? 稿.段落列表.first?.开始帧)
-                }
-                let 全局命中 = 命中帧 != nil && 命中帧 == 当前段落帧 && 块.切片.contains {
-                    稿.段落列表[$0].开始帧 == 命中帧
-                }
+                let 所选帧 = 当前段落帧 ?? 稿.段落列表.first?.开始帧
+                let 所选块 = 块.切片.contains { 稿.段落列表[$0].开始帧 == 所选帧 }
+                let 高亮整块 = 所选块 && (只读 || 块.切片.count > 1 || 当前段落帧 == nil || 命中帧 == 所选帧)
                 VStack(alignment: .leading, spacing: 0) {
                     if let 主题索引 {
                         let 下组起点 = 主题.dropFirst(主题索引 + 1).first?.start ?? 稿.段落列表.count
@@ -1283,11 +1281,11 @@ struct 录音回听: View {
                             聚焦段落 = 展开切片
                         }
                     } else {
-                        合并正文(块, 稿: 稿, 可编辑: 可编辑, 滚动: 滚动, 全局命中: 全局命中)
+                        合并正文(块, 稿: 稿, 可编辑: 可编辑, 滚动: 滚动, 所选块: 所选块)
                     }
                 }
-                .padding(.top, 只读 || 全局命中 ? 10 : 0)
-                .background(只读高亮 || 全局命中 ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 10))
+                .padding(.top, 只读 || 高亮整块 ? 10 : 0)
+                .background(高亮整块 ? 工作台配色.选中 : .clear, in: RoundedRectangle(cornerRadius: 10))
                 .coordinateSpace(name: 阅读块坐标(帧: 稿.段落列表[索引].开始帧))
                 .id(稿.段落列表[索引].开始帧)
             }
@@ -1319,11 +1317,11 @@ struct 录音回听: View {
     }
 
     private func 合并正文(_ 块: 转录控制器.文字稿.阅读块, 稿: 转录控制器.文字稿,
-                          可编辑: Bool, 滚动: ScrollViewProxy, 全局命中: Bool) -> some View {
+                          可编辑: Bool, 滚动: ScrollViewProxy, 所选块: Bool) -> some View {
         let 首片 = 块.切片.lowerBound
         let 段落 = 稿.段落列表
         let 首帧 = 段落[首片].开始帧
-        return 时间轴阅读块(段落[首片], 采样率: 稿.采样率, 高亮整行: false, 强调左线: 全局命中) {
+        return 时间轴阅读块(段落[首片], 采样率: 稿.采样率, 高亮整行: false, 强调左线: 所选块) {
             VStack(alignment: .leading, spacing: 5) {
                 if let 正文 = 合并文字(块.切片, 段落: 段落) {
                     原文定位层(正文).overlayPreferenceValue(Text.LayoutKey.self) { 布局 in
@@ -1425,6 +1423,7 @@ struct 录音回听: View {
                         }
                     ), prompt: Text("本段未识别到文字"), axis: .vertical)
                     .textFieldStyle(.plain)
+                    .lineSpacing(4.5)
                     .focused($聚焦段落, equals: 索引)
                     .foregroundStyle(高亮正文 ? Color.clear : Color.primary)
                     .overlay(alignment: .topLeading) {
@@ -1456,7 +1455,8 @@ struct 录音回听: View {
                                         @ViewBuilder 正文: () -> 内容) -> some View {
         let 秒 = Double(段.开始帧) / 采样率
         let 已定位 = 当前段落帧 == 段.开始帧
-        let 高亮边线 = 强调左线 || (高亮整行 && (已定位 || (只读 && 当前段落帧 == nil && 段.开始帧 == 转录.文字稿列表[编号]?.段落列表.first?.开始帧)))
+        let 首段 = 当前段落帧 == nil && 段.开始帧 == 转录.文字稿列表[编号]?.段落列表.first?.开始帧
+        let 高亮边线 = 强调左线 || (高亮整行 && (已定位 || 首段))
         return HStack(alignment: .top, spacing: 8) {
             Color.clear.frame(width: 60, height: 22).accessibilityHidden(true)
             正文()
@@ -1540,7 +1540,7 @@ struct 录音回听: View {
     private func 原文定位层(_ 文字: Text) -> some View {
         文字
             .font(只读 ? .custom("PingFang SC", fixedSize: 14) : nil)
-            .lineSpacing(只读 ? 4.5 : 0)
+            .lineSpacing(4.5)
             .foregroundStyle(只读 ? 工作台配色.正文 : .primary)
             .overlayPreferenceValue(Text.LayoutKey.self) { 布局 in
             if let 命中 = 待定位原文,
@@ -1565,7 +1565,8 @@ struct 录音回听: View {
     private func 转录状态栏(稿: 转录控制器.文字稿?, 工作: 转录控制器.文字稿?) -> some View {
         let 有旧稿 = 稿?.有文字 == true
         let 状态 = 转录.状态列表[编号]
-        return 状态栏 {
+        let 普通已生成 = 有旧稿 && 状态 == nil && !显示转录完成 && !转录.正在分组.contains(编号)
+        return 状态栏(显示容器: !普通已生成, 已生成内容样式: 普通已生成) {
             switch 状态 {
             case .转录中:
                 HStack(spacing: 6) {
@@ -1580,9 +1581,7 @@ struct 录音回听: View {
                     Text("转录完成")
                 } else if !转录.已配置密钥 {
                     Text("尚未配置转录")
-                } else if 有旧稿 {
-                    Text("已有文字稿，可重新转录")
-                } else {
+                } else if !有旧稿 {
                     Text(稿 == nil ? "还没有文字稿" : "这次转录没有识别出文字")
                 }
             }
@@ -1601,7 +1600,8 @@ struct 录音回听: View {
             switch 状态 {
             case .转录中: EmptyView()
             case .失败: 转录按钮("重试转录")
-            case nil: 转录按钮(稿 == nil ? "AI 转录" : "重新转录")
+            case nil: 转录按钮(稿 == nil ? "AI 转录" : "重新转录",
+                             高度: 普通已生成 ? 34 : 28, 主操作: 普通已生成 ? true : nil)
             }
         }
     }
@@ -1677,13 +1677,13 @@ struct 录音回听: View {
         }
     }
 
-    private func 转录按钮(_ 标题: String, 高度: CGFloat = 28) -> some View {
+    private func 转录按钮(_ 标题: String, 高度: CGFloat = 28, 主操作: Bool? = nil) -> some View {
         let 执行 = {
             guard 自动保存正文() else { return }
             转录操作()
         }
         return Button(标题, action: 执行)
-            .buttonStyle(状态栏按钮样式(主操作: 标题 != "重新转录", 高度: 高度))
+            .buttonStyle(状态栏按钮样式(主操作: 主操作 ?? (标题 != "重新转录"), 高度: 高度, 浮层底色: 主操作 == true))
             .help(转录.已配置密钥 ? 标题 : "打开 DeepSeek 转录设置")
             .弹窗键盘按钮(执行: 执行)
             .focused($转录入口聚焦)

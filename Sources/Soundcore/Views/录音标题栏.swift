@@ -16,6 +16,7 @@ struct 录音标题栏: View {
     @State private var 保存错误: String?
     @State private var 退出编辑序号 = 0
     @State private var 标题单行 = true
+    @State private var 正在编辑标题 = false
     @Environment(\.accessibilityReduceMotion) private var 减少动态效果
 
     private static let 状态条底色 = Color(red: 248 / 255, green: 250 / 255, blue: 253 / 255)
@@ -52,6 +53,15 @@ struct 录音标题栏: View {
                 Group {
                     if 保存 != nil {
                         输入框
+                            .overlay {
+                                if 正在编辑标题 {
+                                    RoundedRectangle(cornerRadius: 4)
+                                        .strokeBorder(工作台配色.强调, lineWidth: 2)
+                                        .padding(-2)
+                                        .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
+                                }
+                            }
                             .onGeometryChange(for: Bool.self) { 几何 in
                                 几何.size.height <= 单行高度 + 1
                             } action: { 标题单行 = $0 }
@@ -217,7 +227,7 @@ struct 录音标题栏: View {
             // 同一个点击可能既触发失焦，又触发保存按钮。已提交的草稿无需再保存。
             guard 序号 == 退出编辑序号 else { return }
             提交(文字, 离开: 离开)
-        }, 恢复: 恢复标题)
+        }, 恢复: 恢复标题, 编辑状态变化: { 正在编辑标题 = $0 })
     }
 
     private func 恢复标题() -> String {
@@ -300,6 +310,7 @@ private struct 录音标题输入框: NSViewRepresentable {
     let 退出编辑序号: Int
     let 提交: (String, Bool) -> Void
     let 恢复: () -> String
+    let 编辑状态变化: (Bool) -> Void
 
     func makeNSView(context: Context) -> NSTextField {
         let 输入框 = NSTextField()
@@ -307,6 +318,7 @@ private struct 录音标题输入框: NSViewRepresentable {
         输入框.setAccessibilityLabel("录音标题")
         输入框.placeholderString = "输入标题"
         输入框.isBordered = false
+        输入框.focusRingType = .none
         输入框.drawsBackground = false
         输入框.cell?.wraps = true
         输入框.cell?.isScrollable = false
@@ -389,6 +401,7 @@ private struct 录音标题输入框: NSViewRepresentable {
 
         func controlTextDidBeginEditing(_ 通知: Notification) {
             已处理离开 = false
+            视图.编辑状态变化(true)
         }
 
         func controlTextDidChange(_ 通知: Notification) {
@@ -431,6 +444,7 @@ private struct 录音标题输入框: NSViewRepresentable {
         }
 
         func controlTextDidEndEditing(_ 通知: Notification) {
+            视图.编辑状态变化(false)
             guard !主动退出, let 输入框 = 通知.object as? NSTextField else { return }
             离开时保存(输入框.stringValue)
         }

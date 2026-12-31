@@ -36,8 +36,10 @@ struct 回听播放器: View {
     private var 播放比例: Double { 时长 > 0 ? 显示位置 / 时长 : 0 }
 
     var body: some View {
-        VStack(spacing: 8) {
-            if let 错误 = 回听.错误 { 异常提示(错误) }
+        VStack(spacing: 0) {
+            if let 错误 = 回听.错误 {
+                异常提示(错误).padding(.horizontal, 边距).padding(.top, 10)
+            }
             if 波形展开 && 回听.已就绪 {
                 波形面板.task { await 读取波形() }
             }
@@ -70,9 +72,14 @@ struct 回听播放器: View {
             }
             .disabled(!回听.已就绪)
             .opacity(回听.已就绪 ? 1 : 0.5)
+            .padding(.horizontal, 边距)
+            .padding(.vertical, 10)
+            .overlay(alignment: .top) {
+                if 波形展开 && 回听.已就绪 {
+                    工作台配色.边线.frame(height: 1).allowsHitTesting(false)
+                }
+            }
         }
-        .padding(.horizontal, 边距)
-        .padding(.vertical, 10)
         .frame(maxWidth: .infinity)
         .background(工作台配色.导航)
         .overlay(alignment: .top) { 工作台配色.边线.frame(height: 1).allowsHitTesting(false) }
@@ -111,18 +118,18 @@ struct 回听播放器: View {
             波形展开.toggle()
         } label: {
             Text(波形展开 ? "收起波形" : "展开波形")
-                .font(.system(size: 12))
-                .padding(.horizontal, 8)
-                .frame(minHeight: 28)
-                .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 6))
-                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(工作台配色.边线) }
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 窗口宽度 <= 640 ? 5 : 11)
+                .frame(minHeight: 34)
+                .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 8))
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(工作台配色.边线) }
         }
         .buttonStyle(.plain)
         .fixedSize()
     }
 
     private var 波形面板: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 5) {
             switch 波形 {
             case .未读取, .读取中:
                 Text("正在加载波形…").frame(maxWidth: .infinity, minHeight: 72)
@@ -167,14 +174,16 @@ struct 回听播放器: View {
                         Text(时间(Double(索引) * 时长 / 4))
                     }
                 }
-                .font(.system(size: 10, design: .monospaced))
-                .padding(.horizontal, 轨道留白)
+                .font(.system(size: 11, design: .monospaced))
+                .frame(height: 15)
                 .accessibilityHidden(true)
             }
         }
         .font(.system(size: 12))
         .foregroundStyle(工作台配色.次要文字)
-        .padding(4)
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 7)
     }
 
     private func 读取波形() async {
