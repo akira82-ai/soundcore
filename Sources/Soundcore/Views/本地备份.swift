@@ -245,6 +245,10 @@ struct 本地备份设置: View {
                 .弹窗键盘按钮(执行: 选择)
                 .focusEffectDisabled()
                 .focused($频次选项焦点, equals: 频次)
+                .onKeyPress(.return) {
+                    选择()
+                    return .handled
+                }
                 .overlay {
                     if 频次选项焦点 == 频次 {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(设置配色.焦点绿).allowsHitTesting(false)
