@@ -18,6 +18,9 @@ struct 应用设置: View {
     var 恢复中 = false
     var 保存转录密钥: (() -> Void)?
     var 取消转录密钥: (() -> Void)?
+    var 滚动至表单: ((String) -> Void)?
+
+    private static let 文本接口位置 = "文本生成接口"
 
     private var 在工作台: Bool { 备份选项 != nil }
 
@@ -129,6 +132,12 @@ struct 应用设置: View {
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
             .id(Self.转录密钥位置)
+            .task {
+                guard 保存转录密钥 == nil else { return }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                滚动至表单?(Self.转录密钥位置)
+            }
         }
         服务行("文本生成", 状态: 已配置接口 == nil ? "沿用 DeepSeek" : "自定义接口",
             按钮: 已配置接口 == nil ? "配置接口" : "编辑接口") {
@@ -144,7 +153,15 @@ struct 应用设置: View {
             if 在工作台 {
                 VStack(spacing: 6) { 文本接口表单 }
                     .padding(.leading, 114)
+                    .padding(.vertical, 4)
+                    .font(.system(size: 12))
                     .onExitCommand(perform: 结束编辑)
+                    .id(Self.文本接口位置)
+                    .task {
+                        await Task.yield()
+                        guard !Task.isCancelled else { return }
+                        滚动至表单?(Self.文本接口位置)
+                    }
             } else {
                 文本接口表单
             }
@@ -172,7 +189,7 @@ struct 应用设置: View {
             接口输入框(TextField("接口地址", text: $地址, prompt: Text("https://example.com/v1"))
                 .accessibilityLabel("接口地址"), 地址框: true)
             接口输入框(TextField("模型名称", text: $模型).accessibilityLabel("模型名称"))
-            接口输入框(SecureField("API 密钥", text: $密钥).accessibilityLabel("API 密钥"))
+            接口输入框(SecureField("输入 API 密钥", text: $密钥).accessibilityLabel("API 密钥"))
             HStack {
                 if 已配置接口 != nil {
                     设置操作按钮("恢复 DeepSeek") { 变更配置 { try 文本接口设置.恢复DeepSeek() } }
@@ -292,7 +309,8 @@ struct 设置与备份弹窗: View {
                                          显示覆盖警示: { 滚动.scrollTo(本地备份恢复.覆盖警示位置) }),
                             打开恢复: 打开恢复),
                          恢复中: 恢复中, 保存转录密钥: 保存转录密钥,
-                         取消转录密钥: 保存转录密钥 == nil ? nil : 关闭)
+                         取消转录密钥: 保存转录密钥 == nil ? nil : 关闭,
+                         滚动至表单: { 滚动.scrollTo($0, anchor: .bottom) })
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { 内容高度 = $0 }
                 }
                 .onChange(of: 内容高度) { _, 高度 in

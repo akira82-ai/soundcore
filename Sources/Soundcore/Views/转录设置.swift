@@ -12,7 +12,7 @@ struct 转录设置表单: View {
     @FocusState private var 输入聚焦: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 在工作台设置 ? 8 : 10) {
             Text("DeepSeek 转录设置").font(.headline)
             HStack {
                 Text("API Key")
@@ -21,7 +21,9 @@ struct 转录设置表单: View {
                 }
             }
             if 在工作台设置 {
-                密钥输入框.modifier(备份输入框样式(已聚焦: 输入聚焦))
+                密钥输入框
+                    .font(.system(size: 12))
+                    .modifier(备份输入框样式(已聚焦: 输入聚焦))
             } else {
                 密钥输入框.textFieldStyle(.roundedBorder)
             }
