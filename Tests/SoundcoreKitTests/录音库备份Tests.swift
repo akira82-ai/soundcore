@@ -341,6 +341,8 @@ private func 备份测试时间(_ 文本: String) throws -> Date {
     let 整理 = try 整理控制器(目录: 源.appendingPathComponent("整理"))
     try 整理.保存摘要("备份时摘要", 编号: 1, 稿: 稿)
     try 整理.切换标签("试点", 于: .init(1, .摘要))
+    let 文字稿键 = 整理控制器.标签键(1, .文字稿)
+    try 整理.切换内容标签("试点", 于: 文字稿键, 稿: 稿)
     let 快照 = try 库.备份快照(应用目录: 源, 时间: .now, 包含原始音频: 含音频)
     let 备份地址 = try await 快照.写入(目标: 目标) { _ in }
     let 台账 = 源.appendingPathComponent("设备台账.json")
@@ -350,6 +352,8 @@ private func 备份测试时间(_ 文本: String) throws -> Date {
     try await 库.收下(.init(编号: 3, 开始时间: .now, 时长: 0.02, 标记: [], 音频: 音频))
     try 转录.编辑(编号: 1, 段落: 0, 文字: "备份后文字")
     try 整理.保存摘要("备份后摘要", 编号: 1, 稿: 稿)
+    try 整理.切换内容标签("试点", 于: 文字稿键, 稿: 稿)
+    #expect(整理.内容标签(文字稿键).isEmpty)
 
     let 偏好名 = "恢复测试-\(UUID())"
     let 偏好 = try #require(UserDefaults(suiteName: 偏好名))
@@ -370,6 +374,9 @@ private func 备份测试时间(_ 文本: String) throws -> Date {
     #expect(转录.文字稿列表[1]?.段落列表[0].文字 == "备份时文字")
     #expect(整理.结果列表[1]?.摘要 == "备份时摘要")
     #expect(整理.标签(.init(1, .摘要)) == ["试点"])
+    #expect(整理.有效内容标签(文字稿键, 稿: 转录.文字稿列表[1]) == ["试点"])
+    let 重开 = try 整理控制器(目录: 源.appendingPathComponent("整理"))
+    #expect(重开.内容标签(文字稿键) == ["试点"])
     let 文件管理 = FileManager.default
     #expect(文件管理.fileExists(atPath: 库.回听文件(编号: 1).path) == 含音频)
     #expect(!文件管理.fileExists(atPath: 库.回听文件(编号: 3).path))

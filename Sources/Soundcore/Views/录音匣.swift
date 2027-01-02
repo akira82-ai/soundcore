@@ -52,7 +52,7 @@ struct 录音匣: View {
     let 整理: 整理控制器
     let 备份: 备份控制器
     private enum 弹窗: Hashable {
-        case 标签选择(整理控制器.键), 全部标签, 设备(录音豆状态卡.入口), 设置, 恢复
+        case 标签选择(整理控制器.标签键), 全部标签, 设备(录音豆状态卡.入口), 设置, 恢复
         case 搜索, 确认回收(UInt32), 摘要图(String)
 
         var 需要背景虚化: Bool {
@@ -70,16 +70,16 @@ struct 录音匣: View {
     @State private var 恢复摘要图入口: (() -> Void)?
     @State private var 转录设置来源: 转录设置入口?
     @State private var 从转录打开编号: UInt32?
-    private var 编辑标签键: 整理控制器.键? {
+    private var 编辑标签键: 整理控制器.标签键? {
         if case .标签选择(let 键) = 当前弹窗 { return 键 }
         return nil
     }
     @State private var 当前范围: 范围 = .全部
     @State private var 排序: 列表顺序 = .录制时间
     @State private var 当前标签: String?
-    @State private var 标签筛选: 整理控制器.类型?
+    @State private var 标签筛选: 整理控制器.标签类型?
     @State private var 标签定位 = 0
-    @State private var 选中结果: 整理控制器.键?
+    @State private var 选中结果: 整理控制器.标签键?
     @State private var 从搜索打开 = false
     @State private var 队列已展开 = false
     @FocusState private var 搜索入口聚焦: Bool
@@ -91,8 +91,8 @@ struct 录音匣: View {
     @State private var 回听记录 = 回听位置记录()
     @State private var 继续回听进度: 本机录音库.回听进度?
     private enum 列表焦点: Hashable {
-        case 标题, 返回, 队列, 移入回收站, 录音(UInt32), 转录操作(UInt32), 标签结果(整理控制器.键)
-        case 标签筛选(整理控制器.类型?)
+        case 标题, 返回, 队列, 移入回收站, 录音(UInt32), 转录操作(UInt32), 标签结果(整理控制器.标签键)
+        case 标签筛选(整理控制器.标签类型?)
     }
 
     @FocusState private var 焦点: 列表焦点?
@@ -139,7 +139,7 @@ struct 录音匣: View {
         }
         let 状态计数 = 录音状态.values.reduce(into: [范围: Int]()) { $0[$1, default: 0] += 1 }
         let 可见录音编号 = Set(录音状态.keys)
-        let 标签计数 = 整理.标签关联计数(录音编号: 可见录音编号)
+        let 标签计数 = 整理.标签关联计数(录音编号: 可见录音编号, 文字稿: 转录.文字稿列表)
         let 标签目录 = 整理.标签目录
         let 仅加星 = 当前范围 == .加星
         let 包含: (本机录音库.条目) -> Bool = { 当前范围.包含(录音状态[$0.编号]) }
@@ -151,10 +151,9 @@ struct 录音匣: View {
         let 标签结果 = 当前标签.map { 标签 in
             let 标识 = 整理.标签标识(标签)
             return 列表.flatMap { 录音 in
-                整理控制器.类型.allCases.compactMap { 类型 -> 标签内容? in
-                    let 键 = 整理控制器.键(录音.编号, 类型)
-                    guard 整理.已有(键),
-                          整理.标签(键).contains(where: { 整理.标签标识($0) == 标识 }) else { return nil }
+                整理控制器.标签类型.allCases.compactMap { 类型 -> 标签内容? in
+                    let 键 = 整理控制器.标签键(录音.编号, 类型)
+                    guard 整理.有效内容标签(键, 稿: 转录.文字稿列表[录音.编号]).contains(where: { 整理.标签标识($0) == 标识 }) else { return nil }
                     return 标签内容(录音: 录音, 键: 键)
                 }
             }
@@ -269,7 +268,7 @@ struct 录音匣: View {
         switch 类型 {
         case .标签选择(let 键):
             if let 标签条目 {
-                录音标签选择器(整理: 整理, 键: 键, 录音名: 标签条目.标题,
+                录音标签选择器(整理: 整理, 转录: 转录, 键: 键, 录音名: 标签条目.标题,
                           可用尺寸: CGSize(width: 宽度, height: 高度), 关闭: { 当前弹窗 = nil })
             }
         case .全部标签:
@@ -323,7 +322,7 @@ struct 录音匣: View {
             switch 原弹窗 {
             case .标签选择(let 键):
                 // 标签栏仍在详情中时，由原标签按钮恢复焦点。
-                if 详情编号 != 键.编号 || !整理.已有(键) ||
+                if 详情编号 != 键.编号 || !整理.可编辑标签(键, 稿: 转录.文字稿列表[键.编号]) ||
                     !控制器.所有录音.contains(where: { $0.编号 == 键.编号 && $0.删除 == nil }) {
                     范围标题聚焦 = true
                 }
@@ -347,7 +346,7 @@ struct 录音匣: View {
         }
     }
 
-    private func 显示标签选择器(_ 键: 整理控制器.键?) {
+    private func 显示标签选择器(_ 键: 整理控制器.标签键?) {
         当前弹窗 = 键.map(弹窗.标签选择)
     }
 
@@ -672,14 +671,14 @@ struct 录音匣: View {
 
     private struct 标签内容: Identifiable {
         let 录音: 本机录音库.条目
-        let 键: 整理控制器.键
-        var id: 整理控制器.键 { 键 }
+        let 键: 整理控制器.标签键
+        var id: 整理控制器.标签键 { 键 }
     }
 
-    private func 标签筛选栏(_ 类型: Set<整理控制器.类型>, 选中: 整理控制器.类型?) -> some View {
+    private func 标签筛选栏(_ 类型: Set<整理控制器.标签类型>, 选中: 整理控制器.标签类型?) -> some View {
         HStack(spacing: 6) {
             标签筛选按钮(nil, 选中: 选中)
-            ForEach(整理控制器.类型.allCases.filter { 类型.contains($0) }, id: \.self) {
+            ForEach(整理控制器.标签类型.allCases.filter { 类型.contains($0) }, id: \.self) {
                 标签筛选按钮($0, 选中: 选中)
             }
             Spacer()
@@ -687,14 +686,14 @@ struct 录音匣: View {
         .padding(.bottom, 10)
     }
 
-    private func 标签筛选按钮(_ 类型: 整理控制器.类型?, 选中: 整理控制器.类型?) -> some View {
+    private func 标签筛选按钮(_ 类型: 整理控制器.标签类型?, 选中: 整理控制器.标签类型?) -> some View {
         let 已选 = 选中 == 类型
         let 执行 = {
             标签筛选 = 类型
             重置范围()
         }
         return Button(action: 执行) {
-            Text(类型?.显示名称 ?? "全部")
+            Text(类型?.rawValue ?? "全部")
                 .font(字体(12, 已选 ? .bold : .regular))
                 .foregroundStyle(已选 ? 工作台配色.辅助操作 : 工作台配色.次级正文)
                 .padding(.horizontal, 10)
@@ -709,11 +708,18 @@ struct 录音匣: View {
         .accessibilityAddTraits(已选 ? .isSelected : [])
     }
 
-    private func 标签结果行(_ 录音: 本机录音库.条目, 键: 整理控制器.键) -> some View {
+    private func 标签结果行(_ 录音: 本机录音库.条目, 键: 整理控制器.标签键) -> some View {
         let 结果 = 整理.结果列表[录音.编号]
-        let 预览 = 键.类型 == .摘要
-            ? 结果?.摘要.map { String($0.prefix(while: { !$0.isNewline })) } ?? ""
-            : "\(结果?.待办列表?.count ?? 0) 项关键事项"
+        let 预览: String
+        switch 键.类型 {
+        case .摘要:
+            预览 = 结果?.摘要.map { String($0.prefix(while: { !$0.isNewline })) } ?? ""
+        case .待办:
+            预览 = "\(结果?.待办列表?.count ?? 0) 项关键事项"
+        case .文字稿:
+            预览 = 转录.文字稿列表[录音.编号]?.段落列表.lazy.compactMap(\.文字)
+                .flatMap { $0.split(whereSeparator: \.isNewline) }.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.first.map { String($0.prefix(120)) } ?? ""
+        }
         return Button {
             选中结果 = 键
             返回偏移 = 当前滚动.偏移
@@ -724,7 +730,7 @@ struct 录音匣: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(录音.标题).font(字体(14, .semibold)).lineLimit(1)
                     HStack(spacing: 7) {
-                        Text(键.类型.显示名称).fontWeight(.semibold)
+                        Text(键.类型.rawValue).fontWeight(.semibold)
                             .foregroundStyle(工作台配色.辅助操作).fixedSize()
                         Text(预览).lineLimit(1)
                     }
@@ -755,7 +761,7 @@ struct 录音匣: View {
 
     private func 列表页面(
         _ 列表: [本机录音库.条目], 分组: [(日期: 录音匣控制器.日期组, 录音: [本机录音库.条目])],
-        标签结果: [标签内容]?, 标签总数: Int?, 标签类型: Set<整理控制器.类型>, 有效筛选: 整理控制器.类型?,
+        标签结果: [标签内容]?, 标签总数: Int?, 标签类型: Set<整理控制器.标签类型>, 有效筛选: 整理控制器.标签类型?,
         状态: [UInt32: 范围], 计数: [范围: Int],
         窗口宽度: CGFloat, 主区宽度: CGFloat
     ) -> some View {
@@ -1018,7 +1024,7 @@ struct 录音匣: View {
                     .lineLimit(1)
                 }
             } 标签列: {
-                let 标签 = 录音搜索框.录音标签(录音.id, 整理: 整理)
+                let 标签 = 录音搜索框.录音标签(录音.id, 整理: 整理, 稿: 转录.文字稿列表[录音.id])
                 Text(标签.isEmpty ? "—" : 标签.joined(separator: " · "))
                     .font(字体(11)).foregroundStyle(次要色).lineLimit(1)
             } 状态列: {
@@ -1308,7 +1314,7 @@ struct 录音匣: View {
         return 当前范围 == .未转录 || 当前范围 == .待整理 ? 列表.first : nil
     }
 
-    private func 详情(_ 条目: 本机录音库.条目, 标签页: 整理控制器.类型?, 下一条: 本机录音库.条目?,
+    private func 详情(_ 条目: 本机录音库.条目, 标签页: 整理控制器.标签类型?, 下一条: 本机录音库.条目?,
                     待处理队列: [本机录音库.条目]?,
                     窗口宽度: CGFloat, 主区宽度: CGFloat, 边距: CGFloat) -> some View {
         let 只读 = 条目.删除 != nil
@@ -1419,8 +1425,8 @@ struct 录音匣: View {
                 次要色: 次要色,
                 边线色: 边线色,
                 编号: 条目.编号, 转录: 转录, 整理: 整理, 搜索: 定位?.搜索 ?? "",
-                初始整理页: 标签页 ?? ((当前范围 == .待整理 || 当前范围 == .待处理) && 转录.文字稿列表[条目.编号]?.有文字 == true
-                    ? 待整理项(条目.编号).first : nil),
+                初始整理页: (当前范围 == .待整理 || 当前范围 == .待处理) && 转录.文字稿列表[条目.编号]?.有文字 == true
+                    ? 待整理项(条目.编号).first : nil,
                 初始文字稿: 从转录打开编号 == 条目.编号
                     || (待处理队列 != nil && 转录.文字稿列表[条目.编号]?.有文字 != true),
                 正在配置转录: 转录设置来源?.编号 == 条目.编号 && 转录设置来源?.从列表 == false,

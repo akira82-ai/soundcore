@@ -109,7 +109,7 @@ struct 录音搜索框: View {
         let 片段: String
         let 显示录音标签 = 条目.位置 == .最近录音 || 条目.位置 == .标题
         if 显示录音标签 {
-            let 标签 = Self.录音标签(条目.编号, 整理: 整理)
+            let 标签 = Self.录音标签(条目.编号, 整理: 整理, 稿: 转录.文字稿列表[条目.编号])
             片段 = 标签.isEmpty ? "录音" : 标签.joined(separator: " · ")
         } else {
             片段 = 条目.片段
@@ -145,7 +145,7 @@ struct 录音搜索框: View {
         switch 命中.位置 {
         case .最近录音: "录音"
         case .标题: "标题"
-        case .标签(let 类型, _): "标签 · \(类型.显示名称)"
+        case .标签(let 类型, _): "标签 · \(类型.rawValue)"
         case .摘要: "摘要"
         case .关键事项: "关键事项"
         case .文字稿:
@@ -187,13 +187,13 @@ struct 录音搜索框: View {
         let 只看录音 = 查询.关键词.isEmpty
         let 资料 = 查询.录音.map { 录音 in
             let 内容 = 只看录音 ? nil : 整理.结果列表[录音.id]
-            let 标签 = 只看录音 ? [] : 整理控制器.类型.allCases.flatMap { 类型 in
-                let 键 = 整理控制器.键(录音.id, 类型)
-                return 整理.已有(键) ? 整理.标签(键).map { (类型, $0) } : []
+            let 稿 = 只看录音 ? nil : 转录.文字稿列表[录音.id]
+            let 标签 = 只看录音 ? [] : 整理控制器.标签类型.allCases.flatMap { 类型 in
+                整理.有效内容标签(.init(录音.id, 类型), 稿: 稿).map { (类型, $0) }
             }
             return 全局搜索.资料(编号: 录音.id, 标题: 录音.标题, 标签: 标签, 摘要: 内容?.摘要,
                             事项: 内容?.待办列表?.map { ($0.id, $0.正文) } ?? [],
-                            文字稿: 只看录音 ? nil : 转录.文字稿列表[录音.id])
+                            文字稿: 稿)
         }
         let 关键词 = 查询.关键词
         let 任务 = Task.detached(priority: .userInitiated) { 全局搜索.查找(资料, 关键词: 关键词) }
@@ -205,9 +205,9 @@ struct 录音搜索框: View {
         等待 = nil
     }
 
-    static func 录音标签(_ 编号: UInt32, 整理: 整理控制器) -> [String] {
+    static func 录音标签(_ 编号: UInt32, 整理: 整理控制器, 稿: 转录控制器.文字稿?) -> [String] {
         var 已加入: Set<String> = []
-        return 整理控制器.类型.allCases.flatMap { 整理.标签(.init(编号, $0)) }
+        return 整理控制器.标签类型.allCases.flatMap { 整理.有效内容标签(.init(编号, $0), 稿: 稿) }
             .filter { 已加入.insert(整理.标签标识($0)).inserted }
     }
 }

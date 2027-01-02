@@ -185,6 +185,10 @@ import Testing
     } == nil)
     await 首次.value
     let 原稿 = try #require(转录.文字稿列表[编号])
+    let 整理目录 = 目录.appendingPathComponent("整理")
+    let 整理 = try 整理控制器(目录: 整理目录)
+    let 标签键 = 整理控制器.标签键(编号, .文字稿)
+    try 整理.切换内容标签("试点", 于: 标签键, 稿: 原稿)
 
     let 重转 = try #require(转录.开始(编号: 编号, 音频: 原声, 读取密钥: 读取密钥) { 数据, _, _ in
         请求长度.append(数据.count)
@@ -216,4 +220,7 @@ import Testing
     let 再启动 = try 转录控制器(目录: 目录)
     #expect(再启动.文字稿列表[编号] == 新稿)
     #expect(再启动.任务列表[编号] == nil)
+    let 整理重开 = try 整理控制器(目录: 整理目录)
+    #expect(整理重开.有效内容标签(标签键, 稿: 再启动.文字稿列表[编号]) == ["试点"])
+    #expect(整理重开.待整理(编号, 再启动.文字稿列表[编号]) == [.摘要, .待办])
 }

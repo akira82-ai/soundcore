@@ -87,14 +87,14 @@ struct 录音回听: View {
     let 初始文字稿: Bool
     let 正在配置转录: Bool
     let 转录操作: () -> Void
-    let 标签页: 整理控制器.类型?
+    let 标签页: 整理控制器.标签类型?
     let 标签定位: Int
     let 打开标签: (String) -> Void
-    let 编辑标签键: 整理控制器.键?
-    let 编辑标签: (整理控制器.键) -> Void
+    let 编辑标签键: 整理控制器.标签键?
+    let 编辑标签: (整理控制器.标签键) -> Void
     let 标签入口已消失: () -> Void
     let 命中帧: Int64?
-    let 命中页: 整理控制器.类型?
+    let 命中页: 整理控制器.标签类型?
     let 命中事项: UUID?
     let 搜索定位序号: Int?
     let 备份: 备份控制器
@@ -379,6 +379,7 @@ struct 录音回听: View {
         }
         if 命中帧 == nil { 回听.定位(本次位置) }
         if 初始文字稿 { 当前页签 = .文字稿 }
+        else if 标签页 != nil { 定位标签页() }
         else if let 初始整理页 { 当前页签 = 初始整理页 == .摘要 ? .摘要 : .待办 }
         else if 整理.结果列表[编号]?.摘要 != nil { 当前页签 = .摘要 }
         定位命中()
@@ -479,7 +480,7 @@ struct 录音回听: View {
     }
 
     private func 定位标签页() {
-        if let 标签页 { 当前页签 = 标签页 == .摘要 ? .摘要 : .待办 }
+        if let 标签页, let 目标 = 页签(rawValue: 标签页.rawValue) { 当前页签 = 目标 }
     }
 
     private func 整理内容(_ 类型: 整理控制器.类型) -> some View {
@@ -514,23 +515,7 @@ struct 录音回听: View {
                         Text(当前页签.空状态).font(.system(size: 12)).foregroundStyle(次要色)
                     }
                 } else {
-                    let 标签 = 整理.标签(键)
-                    if !标签.isEmpty {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 6) {
-                                ForEach(标签, id: \.self) { 名称 in
-                                    Text(名称)
-                                        .font(.system(size: 12, weight: .bold))
-                                        .foregroundStyle(工作台配色.辅助操作)
-                                        .padding(.horizontal, 10)
-                                        .frame(height: 29)
-                                        .background(工作台配色.选中, in: Capsule())
-                                }
-                            }
-                        }
-                        .scrollIndicators(.hidden)
-                        .padding(.bottom, 5)
-                    }
+                    只读标签(整理.标签(键))
                 }
             } else if 首次生成空态 {
                 if 来自待处理 && (后续整理页 != nil || 处理下一条 != nil) {
@@ -555,8 +540,7 @@ struct 录音回听: View {
                 状态栏(显示容器: !普通已生成 && (类型 != .摘要 || !已有) && !普通零条结果,
                     已生成内容样式: 普通已生成) {
                     if 已有 {
-                        录音标签栏(标签: 整理.标签(键), 选择器已打开: 编辑标签键 == 键,
-                              打开标签: 打开标签, 编辑标签: { 编辑标签(键) }, 入口已消失: 标签入口已消失)
+                        可编辑标签栏(.init(键))
                     } else if !忙 && 错误 == nil {
                         if !有文字稿 {
                             Text("转录完成后才能\(首次)")
@@ -865,7 +849,7 @@ struct 录音回听: View {
 
     private func 定位命中() {
         guard 搜索定位序号 != nil else { return }
-        if let 命中页 { 当前页签 = 命中页 == .摘要 ? .摘要 : .待办 }
+        if let 命中页, let 目标 = 页签(rawValue: 命中页.rawValue) { 当前页签 = 目标 }
         guard let 命中帧, let 稿 = 转录.文字稿列表[编号],
               稿.段落列表.contains(where: { $0.开始帧 == 命中帧 }) else { return }
         更新原文命中(关键词: "")
@@ -943,11 +927,37 @@ struct 录音回听: View {
         }
     }
 
+    private func 可编辑标签栏(_ 键: 整理控制器.标签键) -> some View {
+        录音标签栏(标签: 整理.内容标签(键), 选择器已打开: 编辑标签键 == 键,
+              打开标签: 打开标签, 编辑标签: { 编辑标签(键) }, 入口已消失: 标签入口已消失)
+    }
+
+    @ViewBuilder
+    private func 只读标签(_ 标签: [String]) -> some View {
+        if !标签.isEmpty {
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    ForEach(标签, id: \.self) { 名称 in
+                        Text(名称)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(工作台配色.辅助操作)
+                            .padding(.horizontal, 10)
+                            .frame(height: 29)
+                            .background(工作台配色.选中, in: Capsule())
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+            .padding(.bottom, 5)
+        }
+    }
+
     private var 文字稿页面: some View {
         let 稿 = 转录.文字稿列表[编号]
         let 工作 = 转录.任务列表[编号]
         return VStack(alignment: .leading, spacing: 9) {
             if 只读 {
+                只读标签(整理.有效内容标签(.init(编号, .文字稿), 稿: 稿))
                 if 稿?.有文字 != true {
                     Text(页签.文字稿.空状态)
                         .font(.custom("PingFang SC", fixedSize: 14))
@@ -1566,7 +1576,11 @@ struct 录音回听: View {
         let 有旧稿 = 稿?.有文字 == true
         let 状态 = 转录.状态列表[编号]
         let 普通已生成 = 有旧稿 && 状态 == nil && !显示转录完成 && !转录.正在分组.contains(编号)
+        let 标签键 = 整理控制器.标签键(编号, .文字稿)
         return 状态栏(显示容器: !普通已生成, 已生成内容样式: 普通已生成) {
+            if 整理.可编辑标签(标签键, 稿: 稿) {
+                可编辑标签栏(标签键)
+            }
             switch 状态 {
             case .转录中:
                 HStack(spacing: 6) {

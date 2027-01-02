@@ -2,7 +2,7 @@ import Foundation
 
 package enum 全局搜索 {
     package enum 位置: Equatable, Sendable {
-        case 最近录音, 标题, 标签(整理控制器.类型, 名称: String), 摘要, 关键事项(UUID), 文字稿(Int64)
+        case 最近录音, 标题, 标签(整理控制器.标签类型, 名称: String), 摘要, 关键事项(UUID), 文字稿(Int64)
     }
 
     package struct 命中: Equatable, Sendable {
@@ -12,7 +12,7 @@ package enum 全局搜索 {
         package let 位置: 全局搜索.位置
         package var 秒数: TimeInterval? = nil
 
-        package var 页面: 整理控制器.类型? {
+        package var 页面: 整理控制器.标签类型? {
             switch 位置 {
             case .标签(let 类型, _): 类型
             case .摘要: .摘要
@@ -35,12 +35,12 @@ package enum 全局搜索 {
     package struct 资料: Sendable {
         package let 编号: UInt32
         package let 标题: String
-        package let 标签: [(类型: 整理控制器.类型, 名称: String)]
+        package let 标签: [(类型: 整理控制器.标签类型, 名称: String)]
         package let 摘要: String?
         package let 事项: [(id: UUID, 正文: String)]
         package let 文字稿: 转录控制器.文字稿?
 
-        package init(编号: UInt32, 标题: String, 标签: [(整理控制器.类型, String)], 摘要: String?,
+        package init(编号: UInt32, 标题: String, 标签: [(整理控制器.标签类型, String)], 摘要: String?,
                      事项: [(UUID, String)], 文字稿: 转录控制器.文字稿?) {
             self.编号 = 编号
             self.标题 = 标题

@@ -10,6 +10,34 @@ public final class 整理控制器 {
         public var 显示名称: String { self == .待办 ? "关键事项" : rawValue }
     }
 
+    package enum 标签类型: String, CaseIterable, Sendable {
+        case 摘要
+        case 待办 = "关键事项"
+        case 文字稿
+
+        fileprivate var 字段: WritableKeyPath<结果, [String]?> {
+            switch self {
+            case .摘要: \.摘要标签
+            case .待办: \.待办标签
+            case .文字稿: \.文字稿标签
+            }
+        }
+    }
+
+    package struct 标签键: Hashable {
+        package let 编号: UInt32
+        package let 类型: 标签类型
+
+        package init(_ 编号: UInt32, _ 类型: 标签类型) {
+            self.编号 = 编号
+            self.类型 = 类型
+        }
+
+        package init(_ 整理键: 键) {
+            self.init(整理键.编号, 整理键.类型 == .摘要 ? .摘要 : .待办)
+        }
+    }
+
     public enum 事项类别: String, Codable, CaseIterable, Sendable {
         case 行动, 决定与约束, 未决问题
     }
@@ -29,6 +57,7 @@ public final class 整理控制器 {
         public var 待办列表: [待办]?
         fileprivate var 摘要标签: [String]?
         fileprivate var 待办标签: [String]?
+        fileprivate var 文字稿标签: [String]?
         fileprivate var 创建过的标签: [String]?
         fileprivate var 摘要来源: String?
         fileprivate var 待办来源: String?
@@ -282,10 +311,16 @@ public final class 整理控制器 {
     }
 
     public func 标签关联计数(录音编号: Set<UInt32>) -> [String: Int] {
+        标签关联计数(录音编号: 录音编号, 文字稿: [:])
+    }
+
+    package func 标签关联计数(录音编号: Set<UInt32>, 文字稿: [UInt32: 转录控制器.文字稿]) -> [String: Int] {
         var 计数: [String: Int] = [:]
         for (编号, 结果) in 结果列表 where 录音编号.contains(编号) {
-            for 标签组 in [结果.摘要 != nil ? 结果.摘要标签 : nil, 结果.待办列表 != nil ? 结果.待办标签 : nil] {
-                for 标识 in Set((标签组 ?? []).map(标签标识)) {
+            for 类型 in 标签类型.allCases {
+                guard let 标签组 = 结果[keyPath: 类型.字段], !标签组.isEmpty,
+                      可编辑标签(.init(编号, 类型), 稿: 文字稿[编号]) else { continue }
+                for 标识 in Set(标签组.map(标签标识)) {
                     计数[标识, default: 0] += 1
                 }
             }
@@ -296,8 +331,8 @@ public final class 整理控制器 {
     public func 含标签的内容数(_ 名称: Set<String>) -> Int {
         let 标识 = Set(名称.map(标签标识))
         return 结果列表.values.reduce(0) { 数量, 结果 in
-            整理控制器.类型.allCases.reduce(数量) { 数量, 类型 in
-                let 标签 = 类型 == .摘要 ? 结果.摘要标签 : 结果.待办标签
+            标签类型.allCases.reduce(数量) { 数量, 类型 in
+                let 标签 = 结果[keyPath: 类型.字段]
                 return (标签 ?? []).contains { 标识.contains(标签标识($0)) } ? 数量 + 1 : 数量
             }
         }
@@ -313,8 +348,9 @@ public final class 整理控制器 {
         var 变更: [UInt32: 结果] = [:]
         for (编号, 原结果) in 结果列表 {
             var 更新 = 原结果
-            更新.摘要标签 = 保留(更新.摘要标签)
-            更新.待办标签 = 保留(更新.待办标签)
+            for 类型 in 标签类型.allCases {
+                更新[keyPath: 类型.字段] = 保留(更新[keyPath: 类型.字段])
+            }
             更新.创建过的标签 = 保留(更新.创建过的标签)
             if 更新 != 原结果 { 变更[编号] = 更新 }
         }
@@ -337,8 +373,25 @@ public final class 整理控制器 {
     }
 
     public func 标签(_ 键: 键) -> [String] {
+        内容标签(.init(键))
+    }
+
+    package func 内容标签(_ 键: 标签键) -> [String] {
+        结果列表[键.编号]?[keyPath: 键.类型.字段] ?? []
+    }
+
+    package func 有效内容标签(_ 键: 标签键, 稿: 转录控制器.文字稿?) -> [String] {
+        let 标签 = 内容标签(键)
+        return !标签.isEmpty && 可编辑标签(键, 稿: 稿) ? 标签 : []
+    }
+
+    package func 可编辑标签(_ 键: 标签键, 稿: 转录控制器.文字稿?) -> Bool {
         let 结果 = 结果列表[键.编号]
-        return (键.类型 == .摘要 ? 结果?.摘要标签 : 结果?.待办标签) ?? []
+        switch 键.类型 {
+        case .摘要: return 结果?.摘要 != nil
+        case .待办: return 结果?.待办列表 != nil
+        case .文字稿: return 稿?.有文字 == true && 稿?.已完成 == true
+        }
     }
 
     public func 标签标识(_ 名称: String) -> String {
@@ -347,11 +400,16 @@ public final class 整理控制器 {
     }
 
     public func 切换标签(_ 名称: String, 于 键: 键) throws {
+        try 切换内容标签(名称, 于: .init(键), 稿: nil)
+    }
+
+    package func 切换内容标签(_ 名称: String, 于 键: 标签键, 稿: 转录控制器.文字稿?) throws {
         let 名称 = 名称.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !名称.isEmpty, 名称.count <= 5 else { throw 整理错误("标签名称须为 1 至 5 个字") }
-        guard 已有(键), var 结果 = 结果列表[键.编号] else { throw 整理错误("请先生成"+键.类型.rawValue) }
+        guard 可编辑标签(键, 稿: 稿) else { throw 整理错误("请先生成" + 键.类型.rawValue) }
+        var 结果 = 结果列表[键.编号] ?? 结果()
         let 标识 = 标签标识(名称)
-        var 当前 = 标签(键)
+        var 当前 = 内容标签(键)
         if let 位置 = 当前.firstIndex(where: { 标签标识($0) == 标识 }) {
             当前.remove(at: 位置)
         } else if let 已有 = 标签目录.first(where: { 标签标识($0) == 标识 }) {
@@ -360,22 +418,32 @@ public final class 整理控制器 {
             当前.append(名称)
             结果.创建过的标签 = (结果.创建过的标签 ?? []) + [名称]
         }
-        if 键.类型 == .摘要 { 结果.摘要标签 = 当前 }
-        else { 结果.待办标签 = 当前 }
+        结果[keyPath: 键.类型.字段] = 当前
         try 保存(结果, 编号: 键.编号)
     }
 
     public func 推荐标签(_ 键: 键) async throws -> [String] {
-        guard 已有(键), let 结果 = 结果列表[键.编号] else { return [] }
-        let 正文 = 键.类型 == .摘要 ? 结果.摘要 ?? "" : (结果.待办列表 ?? []).map(\.正文).joined(separator: "\n")
+        try await 推荐内容标签(.init(键), 稿: nil)
+    }
+
+    package func 推荐内容标签(_ 键: 标签键, 稿: 转录控制器.文字稿?) async throws -> [String] {
+        guard 可编辑标签(键, 稿: 稿) else { return [] }
+        let 结果 = 结果列表[键.编号]
+        let 正文: String
+        switch 键.类型 {
+        case .摘要: 正文 = 结果?.摘要 ?? ""
+        case .待办: 正文 = (结果?.待办列表 ?? []).map(\.正文).joined(separator: "\n")
+        case .文字稿: 正文 = 稿?.段落列表.compactMap(\.文字).joined(separator: "\n") ?? ""
+        }
         guard !正文.isEmpty else { return [] }
         let 目录 = 标签目录
         let 建议 = try await 整理服务.推荐标签(正文, 已有: 目录)
-        var 已见 = Set(标签(键).map(标签标识))
+        let 最新目录 = 标签目录
+        var 已见 = Set(内容标签(键).map(标签标识))
         let 候选 = 建议.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && $0.count <= 5 && 已见.insert(标签标识($0)).inserted }
-            .map { 名称 in 目录.first { 标签标识($0) == 标签标识(名称) } ?? 名称 }
-        return Array((候选.filter { 目录.contains($0) } + 候选.filter { !目录.contains($0) }).prefix(3))
+            .map { 名称 in 最新目录.first { 标签标识($0) == 标签标识(名称) } ?? 名称 }
+        return Array((候选.filter { 最新目录.contains($0) } + 候选.filter { !最新目录.contains($0) }).prefix(3))
     }
 
     func 正在处理(_ 编号: UInt32) -> Bool { 处理中.contains { $0.编号 == 编号 } }
