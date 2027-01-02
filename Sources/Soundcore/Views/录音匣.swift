@@ -141,6 +141,9 @@ struct 录音匣: View {
         let 可见录音编号 = Set(录音状态.keys)
         let 标签计数 = 整理.标签关联计数(录音编号: 可见录音编号, 文字稿: 转录.文字稿列表)
         let 标签目录 = 整理.标签目录
+            .map { (名称: $0, 数量: 标签计数[整理.标签标识($0), default: 0]) }
+            .sorted { $0.数量 > $1.数量 }
+            .map(\.名称)
         let 仅加星 = 当前范围 == .加星
         let 包含: (本机录音库.条目) -> Bool = { 当前范围.包含(录音状态[$0.编号]) }
         let 回收站 = 当前范围 == .已删除
@@ -424,13 +427,7 @@ struct 录音匣: View {
     }
 
     private func 左栏(状态计数: [范围: Int], 标签目录: [String], 标签计数: [String: Int]) -> some View {
-        let 排序 = 标签目录.filter { 标签计数[整理.标签标识($0)] != nil }
-            + 标签目录.filter { 标签计数[整理.标签标识($0)] == nil }
-        var 可见标签 = Array(排序.prefix(6))
-        if let 当前标签, 排序.contains(当前标签), !可见标签.contains(当前标签) {
-            可见标签[可见标签.count - 1] = 当前标签
-        }
-        return VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 11) {
                 界面图标.波形.图像(21)
                     .foregroundStyle(工作台配色.强调前景)
@@ -465,29 +462,7 @@ struct 录音匣: View {
             .padding(.top, 12)
             .padding(.leading, 10)
             .padding(.trailing, 4)
-            ScrollView {
-                VStack(spacing: 4) {
-                    ForEach(可见标签, id: \.self) { 标签 in
-                        Button { 打开标签(标签) } label: {
-                            HStack(spacing: 11) {
-                                界面图标.标签.图像(16)
-                                Text(标签).lineLimit(1)
-                                Spacer(minLength: 4)
-                                Text(标签计数[整理.标签标识(标签), default: 0], format: .number)
-                                    .monospacedDigit().foregroundStyle(次要色)
-                            }
-                            .padding(.horizontal, 10)
-                            .frame(height: 38)
-                            .foregroundStyle(工作台配色.次级正文)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .background(当前标签 == 标签 ? 选中行色 : .clear, in: RoundedRectangle(cornerRadius: 7))
-                        .accessibilityAddTraits(当前标签 == 标签 ? .isSelected : [])
-                    }
-                }
-                .font(字体(14))
-            }
+            侧栏标签(目录: 标签目录, 计数: 标签计数)
             录音豆状态卡(设备: 设备, 焦点: $设备入口聚焦, 入口已消失: { 范围标题聚焦 = true }) { 入口 in
                 guard 当前弹窗 == nil, 设备.打开设备管理() else { return }
                 当前弹窗 = .设备(入口)
@@ -508,6 +483,44 @@ struct 录音匣: View {
         .padding(.top, 22)
         .padding(.bottom, 12)
         .background(侧栏底色)
+    }
+
+    private func 侧栏标签(目录: [String], 计数: [String: Int]) -> some View {
+        let 行高: CGFloat = 38
+        let 行距: CGFloat = 4
+        return GeometryReader { 几何 in
+            let 容量 = max(0, Int((几何.size.height + 行距) / (行高 + 行距)))
+            let 可见标签 = 侧栏可见标签(目录: 目录, 容量: 容量)
+            VStack(spacing: 行距) {
+                ForEach(可见标签, id: \.self) { 标签 in
+                    Button { 打开标签(标签) } label: {
+                        HStack(spacing: 11) {
+                            界面图标.标签.图像(16)
+                            Text(标签).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text(计数[整理.标签标识(标签), default: 0], format: .number)
+                                .monospacedDigit().foregroundStyle(次要色)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 行高)
+                        .foregroundStyle(工作台配色.次级正文)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .background(当前标签 == 标签 ? 选中行色 : .clear, in: RoundedRectangle(cornerRadius: 7))
+                    .accessibilityAddTraits(当前标签 == 标签 ? .isSelected : [])
+                }
+            }
+            .font(字体(14))
+        }
+    }
+
+    private func 侧栏可见标签(目录: [String], 容量: Int) -> [String] {
+        var 可见 = Array(目录.prefix(容量))
+        if !可见.isEmpty, let 当前标签, !可见.contains(当前标签), 目录.contains(当前标签) {
+            可见[可见.count - 1] = 当前标签
+        }
+        return 可见
     }
 
     private func 打开设置() {
