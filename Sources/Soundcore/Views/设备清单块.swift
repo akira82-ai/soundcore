@@ -11,6 +11,7 @@ struct 设备清单块: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Button("刷新清单", systemImage: "arrow.clockwise") { 设备.刷新清单() }
+                        .labelStyle(.titleOnly)
                         .disabled(设备.连接状态 != .已连上 || 设备.正在列清单)
                     if 设备.正在列清单 { Text("正在列清单") }
                 }

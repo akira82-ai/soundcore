@@ -6,6 +6,7 @@ import SwiftUI
 struct 设备页: View {
     let 设备: 设备控制器
     let 录音目录: URL
+    @Environment(\.dismiss) private var 关闭
 
     /// 等着确认要删的那条。确认之前不发删除。
     @State private var 要删的编号: UInt32?
@@ -14,7 +15,12 @@ struct 设备页: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top) {
+                    Text("设备验收").bold().accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button("关闭") { 关闭() }
+                }
                 设备连接块(设备: 设备) {
                     显示设备管理 = 设备.打开设备管理()
                 }
@@ -29,9 +35,13 @@ struct 设备页: View {
                 })
                 设备页脚(录音目录: 录音目录)
             }
-            .padding()
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .groupBoxStyle(验收分组样式())
+            .controlSize(.large)
         }
+        .background(Color(red: 240/255, green: 240/255, blue: 242/255))
+        .preferredColorScheme(.light)
         .accessibilityHidden(显示设备管理)
         .overlay {
             if 显示设备管理 {
@@ -55,6 +65,23 @@ struct 设备页: View {
             Button("取消", role: .cancel) { 要删的编号 = nil }
         } message: {
             Text("删了就找不回来。本机已经下载的那份不受影响。")
+        }
+    }
+}
+
+private struct 验收分组样式: GroupBoxStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            configuration.label
+                .padding(.leading, 2)
+                .accessibilityAddTraits(.isHeader)
+            configuration.content
+        }
+        .padding(8)
+        .background {
+            RoundedRectangle(cornerRadius: 7)
+                .fill(Color(red: 233/255, green: 233/255, blue: 236/255))
+                .padding(.top, 14)
         }
     }
 }
