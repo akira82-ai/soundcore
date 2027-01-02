@@ -1,3 +1,5 @@
+import AVFoundation
+import BeanKit
 import Foundation
 import Testing
 @testable import SoundcoreKit
@@ -11,6 +13,63 @@ private func 建测试库() throws -> (根: URL, 源: URL, 目标: URL, 库: 本
         try FileManager.default.createDirectory(at: 目录, withIntermediateDirectories: true)
     }
     return (根, 源, 目标, try 本机录音库(目录: 源.appendingPathComponent("录音")))
+}
+
+@Test @MainActor func 导入录音按导入时间排列并与设备编号和备份共存() async throws {
+    let (根, 源, 目标, 库) = try 建测试库()
+    defer { try? FileManager.default.removeItem(at: 根) }
+    let 包 = 真包.取(3)
+    let WAV = 根.appendingPathComponent("发言.wav")
+    let OGG = 根.appendingPathComponent("讨论.ogg")
+    try OpusDecoder.writeWAV(packets: 包, to: WAV)
+    try OggOpus.mux(packets: 包).write(to: OGG)
+    let 现在 = Date(timeIntervalSince1970: 1_798_896_000)
+    let 第一条 = try await 库.导入音频(WAV, 录制时间: 现在)
+    let 第二条 = try await 库.导入音频(OGG, 录制时间: 现在.addingTimeInterval(1))
+    #expect(库.已下载的录音().isEmpty)
+    #expect(库.找条目(第一条)?.标题 == "发言")
+
+    let 来自设备 = 下载好的录音(编号: 第一条, 开始时间: 现在, 时长: 0.06,
+                             标记: [], 音频: 包.reduce(Data(), +))
+    try await 库.收下(来自设备)
+    #expect(库.已下载的录音() == [第一条: 0.06])
+    #expect(库.列表.count == 3)
+    let 录音匣 = 录音匣控制器(录音库: 库)
+    let 今天 = try #require(录音匣.分组(搜索: "", 仅加星: false, 现在: 现在).first)
+    #expect(今天.日期 == .今天)
+    #expect(Array(今天.录音.prefix(2).map(\.编号)) == [第二条, 第一条])
+
+    let 损坏文件 = 根.appendingPathComponent("损坏.wav")
+    try Data("unknown".utf8).write(to: 损坏文件)
+    await #expect(throws: (any Error).self) {
+        try await 库.导入音频(损坏文件, 录制时间: 现在)
+    }
+    #expect(库.列表.count == 3)
+    try #expect(!FileManager.default.contentsOfDirectory(atPath: 库.目录.path).contains { $0.hasPrefix(".导入-") })
+
+    let 有音频 = try 库.备份快照(应用目录: 源, 时间: 现在)
+    let 备份 = try await 有音频.写入(目标: 目标) { _ in }
+    let 恢复 = 录音库恢复(应用目录: 源)
+    let 备份条目 = try #require(录音库恢复.列出(目标).first { $0.目录.lastPathComponent == 备份.lastPathComponent })
+    try await 恢复.暂存(备份条目) { _ in }
+    let 再开 = try 本机录音库(目录: 恢复.新库.appendingPathComponent("录音"))
+    #expect(再开.找条目(第二条)?.录制时间 == 现在.addingTimeInterval(1))
+    #expect(再开.已下载的录音() == [第一条: 0.06])
+    let 播放器 = try AVAudioPlayer(contentsOf: 再开.回听文件(编号: 第二条))
+    #expect(播放器.duration > 0)
+    let 工作 = try 转录控制器.建任务(再开.回听文件(编号: 第二条))
+    let 切片 = try 转录控制器.切片(再开.回听文件(编号: 第二条), try #require(工作.段落列表.first))
+    #expect(切片.count > 44)
+    try 恢复.收尾()
+
+    let 无音频 = try 库.备份快照(应用目录: 源, 时间: 现在, 包含原始音频: false)
+    let 无音频备份 = try await 无音频.写入(目标: 目标) { _ in }
+    let 无音频条目 = try #require(录音库恢复.列出(目标).first { $0.目录.lastPathComponent == 无音频备份.lastPathComponent })
+    try await 恢复.暂存(无音频条目) { _ in }
+    let 仅内容 = try 本机录音库(目录: 恢复.新库.appendingPathComponent("录音"))
+    #expect(仅内容.找条目(第二条)?.标题 == "讨论")
+    #expect(!FileManager.default.fileExists(atPath: 仅内容.回听文件(编号: 第二条).path))
+    try 恢复.收尾()
 }
 
 @Test @MainActor func 备份固定索引和已保存内容保留回收站与已清理记录() async throws {

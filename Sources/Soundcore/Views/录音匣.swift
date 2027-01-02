@@ -1,5 +1,6 @@
 import SoundcoreKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum 工作台配色 {
     static let 主区 = Color(red: 22 / 255, green: 24 / 255, blue: 39 / 255)
@@ -76,6 +77,9 @@ struct 录音匣: View {
     }
     @State private var 当前范围: 范围 = .全部
     @State private var 排序: 列表顺序 = .录制时间
+    @State private var 选择导入文件 = false
+    @State private var 正在导入 = false
+    @State private var 导入反馈: (说明: String, 失败: Bool)?
     @State private var 当前标签: String?
     @State private var 标签筛选: 整理控制器.标签类型?
     @State private var 标签定位 = 0
@@ -236,6 +240,7 @@ struct 录音匣: View {
                 }
             }
         }
+        .fileImporter(isPresented: $选择导入文件, allowedContentTypes: Self.导入文件类型, onCompletion: 导入所选音频)
         .onChange(of: 备份.库版本) { _, _ in
             回听记录.清除()
             当前范围 = .全部
@@ -591,19 +596,84 @@ struct 录音匣: View {
     private func 列表工具栏(状态计数: [范围: Int], 总数: Int) -> some View {
         Group {
             if 显示库内页签 {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) {
-                        录音库页签(状态计数: 状态计数, 总数: 总数)
-                        Spacer(minLength: 0)
-                        排序控件
+                VStack(alignment: .trailing, spacing: 6) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 9) {
+                            库内筛选与排序(状态计数: 状态计数, 总数: 总数)
+                            导入按钮
+                        }
+                        VStack(alignment: .trailing, spacing: 6) {
+                            ViewThatFits(in: .horizontal) {
+                                库内筛选与排序(状态计数: 状态计数, 总数: 总数)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    录音库页签(状态计数: 状态计数, 总数: 总数)
+                                    排序控件.frame(maxWidth: .infinity, alignment: .trailing)
+                                }
+                            }
+                            导入按钮
+                        }
                     }
-                    VStack(alignment: .leading, spacing: 6) {
-                        录音库页签(状态计数: 状态计数, 总数: 总数)
-                        排序控件.frame(maxWidth: .infinity, alignment: .trailing)
+                    if let 导入反馈 {
+                        Text(导入反馈.说明)
+                            .font(字体(12))
+                            .foregroundStyle(导入反馈.失败 ? Color.red : 工作台配色.辅助操作)
+                            .multilineTextAlignment(.trailing)
+                            .accessibilityAddTraits(.updatesFrequently)
                     }
                 }
             } else {
                 排序控件.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private static let 导入文件类型: [UTType] = [
+        .mp3, .wav, UTType(filenameExtension: "ogg", conformingTo: .audio) ?? UTType(importedAs: "org.xiph.ogg")
+    ]
+
+    private func 库内筛选与排序(状态计数: [范围: Int], 总数: Int) -> some View {
+        HStack(spacing: 12) {
+            录音库页签(状态计数: 状态计数, 总数: 总数)
+            Spacer(minLength: 0)
+            排序控件
+        }
+    }
+
+    private var 导入按钮: some View {
+        Button {
+            选择导入文件 = true
+        } label: {
+            Text(正在导入 ? "正在导入…" : "导入外部录音文件…")
+                .font(字体(12, .semibold))
+                .padding(.horizontal, 10)
+                .frame(minHeight: 30)
+                .background(工作台配色.控件, in: RoundedRectangle(cornerRadius: 8))
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(边线色) }
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .disabled(正在导入)
+    }
+
+    private func 导入所选音频(_ 结果: Result<URL, Error>) {
+        guard !正在导入 else { return }
+        正在导入 = true
+        导入反馈 = nil
+        Task { @MainActor in
+            defer { 正在导入 = false }
+            do {
+                let 文件 = try 结果.get()
+                let 编号 = try await 控制器.导入音频(文件)
+                if 显示库内页签 && 详情编号 == nil {
+                    if 当前范围 != .全部 && 当前范围 != .未转录 { 当前范围 = .全部 }
+                    重置列表位置()
+                    if 按时长 { 列表位置.scrollTo(id: 编号, anchor: .center) }
+                }
+                let 标题 = 控制器.所有录音.first { $0.id == 编号 }?.标题 ?? 文件.lastPathComponent
+                导入反馈 = ("已添加「\(标题)」", false)
+            } catch {
+                let 说明 = (error as? 录音库错误)?.说明 ?? error.localizedDescription
+                导入反馈 = ("无法导入录音。\(说明)", true)
             }
         }
     }
@@ -849,6 +919,7 @@ struct 录音匣: View {
                     }
                 }
             }
+            .scrollTargetLayout(isEnabled: 按时长)
             .padding(.horizontal, 边距)
             .frame(maxWidth: 1090)
             .padding(.top, 30)
@@ -1031,7 +1102,8 @@ struct 录音匣: View {
                         .background(工作台配色.导航, in: RoundedRectangle(cornerRadius: 8))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(录音.标题).font(字体(14, .semibold))
-                        Text(时刻.map { "\($0) · 录音豆" } ?? "录音豆")
+                        let 来源 = 录音.本地导入 == true ? "本地导入" : "录音豆"
+                        Text(时刻.map { "\($0) · \(来源)" } ?? 来源)
                             .font(字体(11)).foregroundStyle(次要色)
                     }
                     .lineLimit(1)

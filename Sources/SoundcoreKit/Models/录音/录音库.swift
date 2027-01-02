@@ -1,6 +1,7 @@
 import Observation
 import BeanKit
 import Foundation
+import AVFoundation
 
 /// 一条下载好、解了密的录音，交给录音库存起来。
 public struct 下载好的录音: Sendable {
@@ -59,6 +60,7 @@ public final class 本机录音库: 录音库 {
     let 目录: URL
     private var 索引: [条目]
     private var 正在写入: Set<UInt32> = []
+    private var 正在同步: Set<UInt32> = []
     var 正在存录音: Bool { !正在写入.isEmpty }
     var 恢复锁定 = false
 
@@ -111,13 +113,23 @@ public final class 本机录音库: 录音库 {
         public let 时长: TimeInterval
         public let 标记: [TimeInterval]
         public var 开始时间: Date? = nil
+        public fileprivate(set) var 本地导入: Bool? = nil
+        fileprivate var 原设备编号: UInt32? = nil
         public var 已加星: Bool? = nil
         public fileprivate(set) var 删除: 删除状态? = nil
         fileprivate var 自定义标题: String? = nil
         fileprivate var 缺少音频: Bool? = nil
         fileprivate(set) package var 回听进度: 本机录音库.回听进度? = nil
 
-        public var 录制时间: Date? { 开始时间 ?? RemoteFile(id: 编号, durationMs: 0).startDate }
+        fileprivate var 同步编号: UInt32? { 本地导入 == true ? nil : (原设备编号 ?? 编号) }
+
+        public var 录制时间: Date? {
+            开始时间 ?? 同步编号.flatMap { RemoteFile(id: $0, durationMs: 0).startDate }
+        }
+
+        fileprivate var 音频路径: [String] {
+            本地导入 == true ? ["录音/\(编号).wav"] : ["录音/\(编号).ogg", "录音/\(编号).wav"]
+        }
 
         public var 标题: String { 自定义标题 ?? "录音 \(编号)" }
     }
@@ -144,13 +156,16 @@ public final class 本机录音库: 录音库 {
     func 找条目(_ 编号: UInt32) -> 条目? { 索引.first { $0.编号 == 编号 } }
 
     public func 已下载的录音() -> [UInt32: TimeInterval] {
-        Dictionary(索引.filter { $0.缺少音频 != true }.map { ($0.编号, $0.时长) }, uniquingKeysWith: { 前, _ in 前 })
+        Dictionary(索引.compactMap { 条目 in
+            guard let 编号 = 条目.同步编号, 条目.缺少音频 != true else { return nil }
+            return (编号, 条目.时长)
+        }, uniquingKeysWith: { 前, _ in 前 })
     }
 
     public var 列表: [条目] { 索引.filter { $0.删除 == nil } }
     public var 回收站: [条目] { 索引.filter { $0.删除 == .回收站 || $0.删除 == .清理中 } }
 
-    public func 跳过同步(_ 编号: UInt32) -> Bool { 找条目(编号)?.删除 != nil }
+    public func 跳过同步(_ 编号: UInt32) -> Bool { 索引.first { $0.同步编号 == 编号 }?.删除 != nil }
 
     func 移入回收站(_ 编号: Set<UInt32>) throws {
         try 更改索引 { 条目 in
@@ -226,27 +241,106 @@ public final class 本机录音库: 录音库 {
     public func 收下(_ 录音: 下载好的录音) async throws {
         guard !恢复锁定 else { throw 备份错误(说明: "正在恢复录音库。") }
         guard !跳过同步(录音.编号) else { return }
-        guard 正在写入.insert(录音.编号).inserted else { throw 录音库错误("录音正在写入") }
-        defer { 正在写入.remove(录音.编号) }
+        guard 正在同步.insert(录音.编号).inserted else { throw 录音库错误("录音正在写入") }
+        defer { 正在同步.remove(录音.编号) }
+        let 旧条目 = 索引.first { $0.同步编号 == 录音.编号 }
+        let 编号 = try 旧条目?.编号 ?? (找条目(录音.编号) != nil || 正在写入.contains(录音.编号)
+            ? 分配本机编号() : 录音.编号)
+        正在写入.insert(编号)
+        defer { 正在写入.remove(编号) }
         // 写文件、解码 WAV 都费时间，放到后台做，不卡界面。
         let 目录 = self.目录
-        try await Task.detached(priority: .utility) { try Self.写(录音, 到: 目录) }.value
-        let 旧条目 = 找条目(录音.编号)
-        let 新条目 = 条目(编号: 录音.编号, 时长: 录音.时长, 标记: 录音.标记,
-                      开始时间: 录音.开始时间 ?? 旧条目?.开始时间, 已加星: 旧条目?.已加星,
-                      删除: 旧条目?.删除, 自定义标题: 旧条目?.自定义标题)
+        try await Task.detached(priority: .utility) { try Self.写(录音, 编号: 编号, 到: 目录) }.value
+        let 当前条目 = 找条目(编号)
+        let 新条目 = 条目(编号: 编号, 时长: 录音.时长, 标记: 录音.标记,
+                      开始时间: 录音.开始时间 ?? 当前条目?.开始时间,
+                      原设备编号: 编号 == 录音.编号 ? nil : 录音.编号, 已加星: 当前条目?.已加星,
+                      删除: 当前条目?.删除, 自定义标题: 当前条目?.自定义标题)
         var 新索引 = 索引
-        if let 位置 = 新索引.firstIndex(where: { $0.编号 == 录音.编号 }) { 新索引[位置] = 新条目 }
+        if let 位置 = 新索引.firstIndex(where: { $0.编号 == 编号 }) { 新索引[位置] = 新条目 }
         else { 新索引.append(新条目) }
         // 先落盘再认账。写不进去就抛出来，内存里的索引还是旧的，和文件一致
         try 存索引(新索引)
         索引 = 新索引
     }
 
+    private func 分配本机编号() throws -> UInt32 {
+        let 已占用 = Set(索引.map(\.编号)).union(正在写入)
+        var 编号 = UInt32.max
+        while 已占用.contains(编号) {
+            guard 编号 > 1 else { throw 录音库错误("没有可用的录音编号。") }
+            编号 -= 1
+        }
+        return 编号
+    }
+
+    func 导入音频(_ 文件: URL, 录制时间: Date) async throws -> UInt32 {
+        guard !恢复锁定 else { throw 备份错误(说明: "正在恢复录音库。") }
+        let 编号 = try 分配本机编号()
+        正在写入.insert(编号)
+        defer { 正在写入.remove(编号) }
+        let 暂存 = 目录.appendingPathComponent(".导入-\(UUID().uuidString).wav")
+        let 目标 = 回听文件(编号: 编号)
+        var 已移动 = false
+        do {
+            let 时长 = try await Task.detached(priority: .utility) {
+                try Self.转换导入音频(文件, 到: 暂存)
+            }.value
+            let 标题 = 文件.deletingPathExtension().lastPathComponent
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            try FileManager.default.moveItem(at: 暂存, to: 目标)
+            已移动 = true
+            let 新索引 = 索引 + [条目(编号: 编号, 时长: 时长, 标记: [], 开始时间: 录制时间,
+                                   本地导入: true, 自定义标题: 标题.isEmpty ? nil : 标题)]
+            try 存索引(新索引)
+            索引 = 新索引
+            return 编号
+        } catch {
+            do { try 清除录音文件(已移动 ? 目标 : 暂存) }
+            catch let 清理错误 { throw 录音库错误("\(error.localizedDescription)；清理导入文件失败：\(清理错误.localizedDescription)") }
+            throw error
+        }
+    }
+
+    nonisolated private static func 转换导入音频(_ 文件: URL, 到 目标: URL) throws -> TimeInterval {
+        let 访问 = 文件.startAccessingSecurityScopedResource()
+        defer { if 访问 { 文件.stopAccessingSecurityScopedResource() } }
+        let 扩展名 = 文件.pathExtension.lowercased()
+        guard ["mp3", "ogg", "wav"].contains(扩展名),
+              try 文件.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw 录音库错误("请选择 MP3、OGG 或 WAV 音频文件。")
+        }
+        let 源 = try AVAudioFile(forReading: 文件, commonFormat: .pcmFormatInt16, interleaved: true)
+        let 格式 = 源.processingFormat
+        let 帧数 = 源.length
+        let 每帧字节数 = Int64(格式.channelCount) * 2
+        guard 帧数 > 0, 格式.sampleRate.isFinite, 格式.sampleRate > 0, 每帧字节数 > 0 else {
+            throw 录音库错误("音频文件没有可用的录音内容。")
+        }
+        guard 帧数 <= (Int64(UInt32.max) - 4096) / 每帧字节数 else {
+            throw 录音库错误("音频转成 WAV 后超过单个文件的大小上限。")
+        }
+        let 输出 = try AVAudioFile(forWriting: 目标, settings: 格式.settings,
+                                 commonFormat: .pcmFormatInt16, interleaved: true)
+        guard let 缓冲 = AVAudioPCMBuffer(pcmFormat: 格式, frameCapacity: 16_384) else {
+            throw 录音库错误("无法分配音频导入缓冲。")
+        }
+        var 剩余 = 帧数
+        while 剩余 > 0 {
+            try 源.read(into: 缓冲, frameCount: AVAudioFrameCount(min(剩余, Int64(缓冲.frameCapacity))))
+            guard 缓冲.frameLength > 0 else { throw 录音库错误("音频提前结束，文件可能不完整。") }
+            try 输出.write(from: 缓冲)
+            剩余 -= Int64(缓冲.frameLength)
+        }
+        return Double(帧数) / 格式.sampleRate
+    }
+
     func 备份快照(应用目录: URL, 时间: Date, 包含原始音频: Bool = true) throws -> 录音库备份 {
         let 可备份 = 索引.filter { $0.删除 != .已清理 }
         let 编号 = 可备份.map(\.编号)
-        let 音频编号 = Set(可备份.filter { $0.缺少音频 != true }.map(\.编号))
+        let 有音频 = 可备份.filter { $0.缺少音频 != true }
+        let 音频路径 = 包含原始音频 ? 有音频.flatMap(\.音频路径) : []
+        let 音频编号 = Set(有音频.map(\.编号))
         guard !包含原始音频 || 正在写入.isDisjoint(with: 音频编号) else {
             throw 备份错误(说明: "录音正在同步写入，请稍后重试备份。")
         }
@@ -254,7 +348,7 @@ public final class 本机录音库: 录音库 {
             throw 备份错误(说明: "有录音尚未完成清理，请处理后重试备份。")
         }
         return try 录音库备份.建快照(应用目录: 应用目录, 索引: JSONEncoder().encode(索引),
-                                  录音编号: 编号, 音频编号: 音频编号, 创建时间: 时间,
+                                  录音编号: 编号, 音频路径: 音频路径, 创建时间: 时间,
                                   包含原始音频: 包含原始音频 && (编号.isEmpty || !音频编号.isEmpty))
     }
 
@@ -276,7 +370,7 @@ public final class 本机录音库: 录音库 {
                 预期.insert(内容)
             }
             if 含音频, 条目列表[i].缺少音频 != true {
-                预期.formUnion(["录音/\(编号).wav", "录音/\(编号).ogg"])
+                预期.formUnion(条目列表[i].音频路径)
             } else {
                 条目列表[i].缺少音频 = true
             }
@@ -293,10 +387,10 @@ public final class 本机录音库: 录音库 {
     }
 
     /// 写 Ogg 和 WAV。写坏了就把两个文件都清掉：留着半个，下次会以为这条已经存好了。
-    nonisolated private static func 写(_ 录音: 下载好的录音, 到 目录: URL) throws {
+    nonisolated private static func 写(_ 录音: 下载好的录音, 编号: UInt32, 到 目录: URL) throws {
         let 帧 = OggOpus.frames(fromRaw: 录音.音频)
-        let ogg = 目录.appendingPathComponent("\(录音.编号).ogg")
-        let wav = 目录.appendingPathComponent("\(录音.编号).wav")
+        let ogg = 目录.appendingPathComponent("\(编号).ogg")
+        let wav = 目录.appendingPathComponent("\(编号).wav")
         do {
             try OggOpus.mux(packets: 帧).write(to: ogg, options: .atomic)
             try OpusDecoder.writeWAV(packets: 帧, to: wav)

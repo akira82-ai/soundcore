@@ -12,6 +12,10 @@ public final class 录音匣控制器 {
 
     public var 回收站: [本机录音库.条目] { 录音库.回收站 }
 
+    package func 导入音频(_ 文件: URL) async throws -> UInt32 {
+        try await 录音库.导入音频(文件, 录制时间: .now)
+    }
+
     public func 移入回收站(_ 编号: Set<UInt32>) throws { try 录音库.移入回收站(编号) }
     public func 恢复(_ 编号: Set<UInt32>) throws { try 录音库.恢复(编号) }
 
@@ -78,7 +82,7 @@ public final class 录音匣控制器 {
         }
         return 日期组.allCases.compactMap { 日期 in
             分组[日期].map { 条目 in
-                (日期, 条目.sorted { Self.录制分钟($0) > Self.录制分钟($1) })
+                (日期, 条目.sorted(by: Self.录制顺序))
             }
         }
     }
@@ -113,8 +117,22 @@ public final class 录音匣控制器 {
         }
     }
 
-    private static func 录制分钟(_ 条目: 本机录音库.条目) -> Double {
+    nonisolated private static func 录制分钟(_ 条目: 本机录音库.条目) -> Double {
         条目.录制时间.map { floor($0.timeIntervalSinceReferenceDate / 60) } ?? -.infinity
+    }
+
+    nonisolated private static func 录制顺序(_ 左: 本机录音库.条目, _ 右: 本机录音库.条目) -> Bool {
+        let 左分钟 = 录制分钟(左)
+        let 右分钟 = 录制分钟(右)
+        if 左分钟 != 右分钟 { return 左分钟 > 右分钟 }
+        let 左导入 = 左.本地导入 == true
+        let 右导入 = 右.本地导入 == true
+        if 左导入 != 右导入 { return 左导入 }
+        guard 左导入 else { return false }
+        if 左.录制时间 != 右.录制时间 {
+            return (左.录制时间 ?? .distantPast) > (右.录制时间 ?? .distantPast)
+        }
+        return 左.编号 < 右.编号
     }
 
     public nonisolated static func 搜索文字稿(
